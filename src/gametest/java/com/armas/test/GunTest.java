@@ -113,6 +113,12 @@ public class GunTest implements FabricClientGameTest {
 		ctx.waitForScreen(MenuScreen.class);
 		pause(20);
 		ctx.takeScreenshot("01_menu");
+		if (System.getProperty("armas.manifest") != null) try {
+			String v = com.armas.client.Updater.newer();
+			check("detecta version nueva", "9.9.9".equals(v), v);
+			var exe = com.armas.client.Updater.installer();
+			check("baja y verifica el instalador", java.nio.file.Files.size(exe) > 10000, java.nio.file.Files.size(exe) + " bytes");
+		} catch (Exception e) { check("actualizador", false, e); }
 		ctx.runOnClient(mc -> new MenuScreen() {{ init(mc.getWindow().getGuiScaledWidth(), mc.getWindow().getGuiScaledHeight()); }}.play("ffa"));
 		ctx.waitFor(mc -> mc.player != null && mc.level != null && Game.active() && mc.gui.screen() == null, 1200);
 		pause(80);

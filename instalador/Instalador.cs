@@ -69,7 +69,7 @@ static class Program {
 	static void Run(Action<string, int> say) {
 		if (pid > 0) { say("Esperando a que se cierre Minecraft...", 0); try { Process.GetProcessById(pid).WaitForExit(60000); } catch (ArgumentException) { } }
 		say("Buscando la última versión...", 2);
-		var m = Obj(Encoding.UTF8.GetString(Get(manifest)));
+		var m = Obj(Encoding.UTF8.GetString(Get(test ? manifest : manifest + "?t=" + DateTime.UtcNow.Ticks))) /* GitHub cachea "latest" */;
 		string game = (string)m["minecraft"], loader = (string)m["loader"], version = "fabric-loader-" + loader + "-" + game;
 		if (!Directory.Exists(mc)) throw new Exception("no encuentro Minecraft. Abre el launcher oficial una vez y vuelve a probar.");
 

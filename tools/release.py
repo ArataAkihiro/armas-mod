@@ -30,9 +30,12 @@ shutil.rmtree('dist', ignore_errors=True); os.makedirs('dist')
 jar = f'armas-{ver}.jar'; shutil.copy(f'build/libs/{jar}', 'dist/' + jar)
 files.append({'path': 'mods/' + jar, 'url': os.path.abspath('dist/' + jar) if local else f'https://github.com/{repo}/releases/download/v{ver}/{jar}',
               'sha512': hashlib.sha512(open('dist/' + jar, 'rb').read()).hexdigest()})
-json.dump({'version': ver, 'minecraft': mc, 'loader': props['loader_version'], 'files': files}, open('dist/manifest.json', 'w'), indent=1)
+def cerrar(base):
+    m['installer'] = {'url': f'{base}/ArmasInstalador.exe', 'sha512': hashlib.sha512(open('dist/ArmasInstalador.exe', 'rb').read()).hexdigest()}
+    json.dump(m, open('dist/manifest.json', 'w'), indent=1)
+m = ({'version': ver, 'minecraft': mc, 'loader': props['loader_version'], 'files': files})
 src = open('instalador/Instalador.cs', encoding='utf-8').read().replace('@MANIFEST@', f'https://github.com/{repo}/releases/latest/download/manifest.json')
 open('dist/i.cs', 'w', encoding='utf-8-sig').write(src)
 subprocess.run([r'C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe', '/nologo', '/target:winexe', '/optimize', '/out:dist\\ArmasInstalador.exe',
                 '/r:System.Web.Extensions.dll', '/r:System.Windows.Forms.dll', '/r:System.Drawing.dll', 'dist\\i.cs'], check=True)
-os.remove('dist/i.cs'); print(os.listdir('dist'))
+os.remove('dist/i.cs'); cerrar('http://localhost:8765' if local else f'https://github.com/{repo}/releases/download/v{ver}'); print(os.listdir('dist'))
