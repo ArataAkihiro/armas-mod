@@ -32,16 +32,16 @@ public final class Ffa extends Game {
 	private boolean race;
 	private int restartAt = -1;
 	private final ArrayDeque<Vec3> recent = new ArrayDeque<>();
-	private final Map<UUID, Net.Loadout> loadouts = new HashMap<>();
 	private final Map<UUID, Integer> spawned = new HashMap<>();
 	/** Puntos con objetos por el suelo: al recogerlos, vuelven a los 20 segundos. */
 	private final List<Vec3> spots = new ArrayList<>();
 	private final Map<Vec3, List<ItemEntity>> ground = new HashMap<>();
 	private final Map<Vec3, Integer> refillAt = new HashMap<>();
 
-	Ffa(MinecraftServer server) {
-		super(server);
-		this.arena = Arena.build(level, rnd);
+	Ffa(MinecraftServer server, boolean race) {
+		super(server, "ffa");
+		this.race = race;
+		this.arena = map("ffa", () -> Arena.build(level, rnd));
 		for (int i = 0; i < 4000 && spots.size() < 45; i++) {
 			Vec3 c = arena.spawns.get(rnd.nextInt(arena.spawns.size()));
 			if (spots.stream().allMatch(s -> s.distanceToSqr(c) > 81)) spots.add(c);
@@ -80,15 +80,11 @@ public final class Ffa extends Game {
 		ground.put(at, out);
 	}
 
-	@Override public void loadout(ServerPlayer p, Net.Loadout c) {
-		if (!valid(c.main(), false) || !valid(c.side(), true)) return;
-		loadouts.put(p.getUUID(), c);
+	@Override void chosen(ServerPlayer p) {
 		// Recién aparecido se cambia al momento; si no, en la siguiente vida
-		if (!race && p.isAlive() && server.getTickCount() - spawned.getOrDefault(p.getUUID(), -999) < 200) equip(p);
+		if (!race && server.getTickCount() - spawned.getOrDefault(p.getUUID(), -999) < 200) equip(p);
 		else p.sendOverlayMessage(Component.literal("Tendrás estas armas al reaparecer"));
 	}
-
-	private static boolean valid(String id, boolean pistol) { return id.isEmpty() || Armas.ITEMS.get(id) instanceof GunItem g && g.stats.cls().equals("pistol") == pistol; }
 
 	@Override boolean allowDamage(ServerPlayer p, ServerPlayer attacker) { return restartAt < 0; }
 	@Override void leave(ServerPlayer p) { kills.remove(p.getUUID()); board(); }
@@ -121,7 +117,7 @@ public final class Ffa extends Game {
 
 	@Override void spawn(ServerPlayer p) {
 		Vec3 at = spawnPoint(server.getPlayerList().getPlayers().stream().filter(o -> o != p && o.isAlive() && !o.isSpectator()).map(o -> o.getEyePosition()).toList());
-		p.teleportTo(at.x, at.y, at.z);
+		put(p, at.x, at.y, at.z);
 		p.setHealth(p.getMaxHealth());
 		spawned.put(p.getUUID(), server.getTickCount());
 		equip(p);
@@ -134,7 +130,7 @@ public final class Ffa extends Game {
 		} else {
 			List<GunItem> main = Armas.GUNS.stream().filter(g -> !g.stats.cls().equals("pistol")).toList();
 			List<GunItem> side = Armas.GUNS.stream().filter(g -> g.stats.cls().equals("pistol")).toList();
-			Net.Loadout c = loadouts.getOrDefault(p.getUUID(), new Net.Loadout("", ""));
+			Net.Loadout c = loadout(p);
 			give(p, 0, c.main().isEmpty() ? main.get(rnd.nextInt(main.size())).stats.id() : c.main());
 			give(p, 1, c.side().isEmpty() ? side.get(rnd.nextInt(side.size())).stats.id() : c.side());
 		}

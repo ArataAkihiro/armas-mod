@@ -46,13 +46,13 @@ public final class Royale extends Game {
 	private final List<BlockPos> drops = new ArrayList<>();
 	private State state = State.LOBBY;
 	private int timer, phase, started, jump;
-	private boolean closing;
+	private boolean closing, fromLobby;
 
 	Royale(MinecraftServer server) {
-		super(server);
+		super(server, "royale");
 		level.getGameRules().set(GameRules.KEEP_INVENTORY, false, server); // quien cae suelta su botín
 		level.getGameRules().set(GameRules.ELYTRA_MOVEMENT_CHECK, false, server);
-		map = new Island(level, rnd);
+		map = map("royale", () -> new Island(level, rnd));
 		border(0, 0, SIZE[0]);
 	}
 
@@ -74,7 +74,7 @@ public final class Royale extends Game {
 		kills.put(p.getUUID(), 0);
 		p.getInventory().clearContent();
 		spawn(p);
-		title(p, "Battle Royale", state == State.LOBBY ? "Clic en el bloque verde" : "Entrarás en la siguiente");
+		title(p, "Battle Royale", state == State.LOBBY ? "Prepárate para saltar" : "Entrarás en la siguiente");
 	}
 
 	/** Aquí solo curan las vendas y los botiquines. */
@@ -86,17 +86,21 @@ public final class Royale extends Game {
 		p.setHealth(p.getMaxHealth());
 		if (state == State.LOBBY || state == State.COUNTDOWN) {
 			p.setGameMode(GameType.ADVENTURE);
-			p.teleportTo(rnd.nextInt(9) - 4 + .5, Island.LOBBY, rnd.nextInt(6) + .5);
+			put(p, rnd.nextInt(9) - 4 + .5, Island.LOBBY, rnd.nextInt(6) + .5);
 		} else {
 			p.setGameMode(GameType.SPECTATOR);
 			var mate = alive().stream().findFirst();
-			p.teleportTo(mate.map(m -> m.getX()).orElse(0.0), mate.map(m -> m.getY() + 4).orElse(110.0), mate.map(m -> m.getZ()).orElse(0.0));
+			put(p, mate.map(m -> m.getX()).orElse(0.0), mate.map(m -> m.getY() + 4).orElse(110.0), mate.map(m -> m.getZ()).orElse(0.0));
 		}
 	}
 
 	private List<ServerPlayer> all() { return server.getPlayerList().getPlayers(); }
 	private List<ServerPlayer> alive() { return all().stream().filter(p -> p.isAlive() && playing.contains(p.getUUID())).toList(); }
 	private void tell(String s) { all().forEach(p -> p.sendSystemMessage(Component.literal(s))); }
+
+	/** Elegido desde el menú: cuenta atrás directa y, al terminar, vuelta al lobby. */
+	void begin() { fromLobby = true; state = State.COUNTDOWN; timer = 200; }
+	@Override void stop() { for (BlockPos d : drops) level.setBlock(d, Blocks.AIR.defaultBlockState(), 3); }
 
 	// ---- inicio ----
 	private void start() {
@@ -210,6 +214,7 @@ public final class Royale extends Game {
 	}
 
 	private void reset() {
+		if (fromLobby) { timer = 200; change("lobby"); return; }
 		state = State.LOBBY; playing.clear(); gliding.clear();
 		husks.forEach(h -> h.discard()); husks.clear();
 		for (BlockPos d : drops) level.setBlock(d, Blocks.AIR.defaultBlockState(), 3);

@@ -50,6 +50,12 @@ final class GunHud implements net.fabricmc.fabric.api.client.rendering.v1.hud.Hu
 		g.fill(cx - 91, h - 34, cx + 91, h - 27, 0x90101216);
 		g.fill(cx - 90, h - 33, cx - 90 + Math.round(180 * hp), h - 28, hp < .3f ? 0xFFE04838 : hp < .6f ? 0xFFF2A93B : 0xFFE8ECEF);
 		var b = GunClient.board;
+		if (b.title().equals(com.armas.game.Game.LOBBY_TITLE)) {
+			String t = ModeScreen.canOpen(mc) ? "Pulsa " + GunClient.MODE.getTranslatedKeyMessage().getString() + " para elegir modo" : "Esperando a que el anfitrión elija modo";
+			int tw = mc.font.width(t);
+			g.fill(cx - tw / 2 - 6, 8, cx + tw / 2 + 6, 24, 0x80101216);
+			g.centeredText(mc.font, t, cx, 12, 0xFFFFFFFF);
+		}
 		if (!b.title().isEmpty()) {
 			g.fill(8, 8, 128, 24 + b.lines().size() * 11, 0x80101216);
 			g.text(mc.font, b.title(), 13, 12, 0xFFF2A93B);

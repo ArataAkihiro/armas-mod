@@ -18,6 +18,7 @@ public final class GunClient {
 	private static final KeyMapping.Category CATEGORY = KeyMapping.Category.register(Armas.id("main"));
 	static final KeyMapping RELOAD = KeyMappingHelper.registerKeyMapping(new KeyMapping("key.armas.reload", InputConstants.KEY_R, CATEGORY));
 	static final KeyMapping EQUIP = KeyMappingHelper.registerKeyMapping(new KeyMapping("key.armas.equip", InputConstants.KEY_B, CATEGORY));
+	static final KeyMapping MODE = KeyMappingHelper.registerKeyMapping(new KeyMapping("key.armas.mode", InputConstants.KEY_M, CATEGORY));
 	static float ads, oAds, kick, oKick;
 	static int reloadStart = -1, reloadTicks, ticks, hitUntil, hitKind;
 	static Net.Board board = new Net.Board("", List.of());
@@ -53,6 +54,7 @@ public final class GunClient {
 	static void tick(Minecraft mc) {
 		ticks++;
 		while (EQUIP.consumeClick()) if (mc.player != null && !mc.player.isSpectator() && mc.gui.screen() == null) mc.gui.setScreen(new WeaponScreen());
+		while (MODE.consumeClick()) if (mc.gui.screen() == null && ModeScreen.canOpen(mc)) mc.gui.setScreen(new ModeScreen());
 		boolean click = clicked;
 		clicked = false;
 		oAds = ads; oKick = kick; kick *= .55f;
@@ -71,7 +73,8 @@ public final class GunClient {
 		if (click) wasDown = false;
 		while (RELOAD.consumeClick()) reload(stack, item);
 		if (down && GunItem.ammo(stack) <= 0 && reloadStart < 0) {
-			if (!wasDown) { mc.player.playSound(com.armas.Sounds.get("empty"), .7f, 1); reload(stack, item); }
+			if (!wasDown) mc.player.playSound(com.armas.Sounds.get("empty"), .7f, 1);
+			reload(stack, item); // también con el gatillo apretado
 		} else if (down && reloadStart < 0 && (item.stats.auto() || !wasDown)) {
 			int budget = GunItem.ammo(stack);
 			next = Math.max(next, ticks);

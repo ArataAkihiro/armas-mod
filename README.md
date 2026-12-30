@@ -10,7 +10,7 @@ Shooter para jugar con amigos sobre Minecraft Java 26.3 (Fabric): 48 armas, acce
 Se instala en `%APPDATA%\.armas`, separado de tus otros mundos y mods. Las actualizaciones se avisan en el menú.
 
 ## Jugar con amigos
-Uno elige modo (**Todos contra todos**, **Zombies** o **Battle royale**). Con Esc sale el botón **Copiar dirección** (`….e4mc.link`): los demás entran con **Unirse a un amigo** y esa dirección. Todos necesitáis la misma versión.
+Uno pulsa **Crear partida** y aparece en el lobby. Con **M**, el anfitrión elige el modo (todos contra todos, carrera de armas, zombies o battle royale) y todos pasan a él sin desconectarse. Con Esc sale el botón **Copiar dirección** (`….e4mc.link`): los demás entran con **Unirse a un amigo** y esa dirección. Todos necesitáis la misma versión.
 
 Con **B** se abre el equipamiento: accesorios del arma y, en todos contra todos, elección de armas.
 

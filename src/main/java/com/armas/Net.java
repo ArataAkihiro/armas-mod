@@ -47,7 +47,15 @@ public final class Net {
 		@Override public Type<Loadout> type() { return TYPE; }
 	}
 
+	/** El anfitrión cambia de modo. */
+	public record Mode(String id) implements CustomPacketPayload {
+		public static final Type<Mode> TYPE = new Type<>(Armas.id("mode"));
+		public static final StreamCodec<ByteBuf, Mode> CODEC = StreamCodec.composite(ByteBufCodecs.STRING_UTF8, Mode::id, Mode::new);
+		@Override public Type<Mode> type() { return TYPE; }
+	}
+
 	static void register() {
+		PayloadTypeRegistry.serverboundPlay().register(Mode.TYPE, Mode.CODEC);
 		PayloadTypeRegistry.serverboundPlay().register(Attach.TYPE, Attach.CODEC);
 		PayloadTypeRegistry.serverboundPlay().register(Loadout.TYPE, Loadout.CODEC);
 		PayloadTypeRegistry.serverboundPlay().register(Fire.TYPE, Fire.CODEC);

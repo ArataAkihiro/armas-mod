@@ -33,6 +33,8 @@ import net.minecraft.world.phys.Vec3;
 
 /** Cooperativo por rondas: puntos, puertas, armas en la pared, ventajas y un jefe cada 10 rondas. */
 public final class Zombies extends Game {
+	/** Descanso entre rondas, en segundos. */
+	public static final int BREAK = 20;
 	private final Complex map;
 	private final Map<UUID, Integer> points = new HashMap<>();
 	private final Map<UUID, Set<String>> perks = new HashMap<>();
@@ -46,14 +48,17 @@ public final class Zombies extends Game {
 	private boolean bossPending;
 
 	Zombies(MinecraftServer server) {
-		super(server);
+		super(server, "zombies");
 		time(18000);
-		map = new Complex(level, rnd);
-		map.stations.forEach((pos, s) -> {
-			if (!s.kind().equals("arma") || !pos.equals(s.pos())) return;
-			ItemFrame f = new ItemFrame(level, pos, map.gunSide());
-			f.setItem(Armas.loaded((GunItem) Armas.ITEMS.get(s.arg())), false);
-			level.addFreshEntity(f);
+		map = map("zombies", () -> {
+			Complex c = new Complex(level, rnd);
+			c.stations.forEach((pos, s) -> {
+				if (!s.kind().equals("arma") || !pos.equals(s.pos())) return;
+				ItemFrame f = new ItemFrame(level, pos, c.gunSide());
+				f.setItem(Armas.loaded((GunItem) Armas.ITEMS.get(s.arg())), false);
+				level.addFreshEntity(f);
+			});
+			return c;
 		});
 		reset();
 	}
@@ -92,7 +97,7 @@ public final class Zombies extends Game {
 		p.setGameMode(out ? GameType.SPECTATOR : GameType.ADVENTURE);
 		var mates = fighting();
 		Vec3 at = out && !mates.isEmpty() ? mates.getFirst().position().add(0, 1, 0) : new Vec3(rnd.nextInt(4) - 1.5, Complex.Y, rnd.nextInt(4) - 1.5);
-		p.teleportTo(at.x, at.y, at.z);
+		put(p, at.x, at.y, at.z);
 		applyPerks(p);
 		p.setHealth(p.getMaxHealth());
 		if (!out && guns(p) == 0) { give(p, "p1911"); p.getInventory().setSelectedSlot(0); }
@@ -243,13 +248,14 @@ public final class Zombies extends Game {
 		var players = fighting();
 		if (players.isEmpty()) return;
 		if (nextRoundAt >= 0 && now >= nextRoundAt) startRound();
+		if (nextRoundAt >= 0 && now % 20 == 0) board(); // cuenta atrás
 		alive.removeIf(z -> z.isRemoved() || !z.isAlive());
 		if (toSpawn > 0 && alive.size() < 28 && now % Math.max(6, 24 - round) == 0) spawnZombie(players);
 		if (round > 0 && nextRoundAt < 0 && toSpawn == 0 && alive.isEmpty()) {
-			nextRoundAt = now + 160;
+			nextRoundAt = now + BREAK * 20;
 			var back = new HashSet<>(down);
 			down.clear();
-			for (ServerPlayer p : all) { if (back.contains(p.getUUID()) && p.isAlive()) spawn(p); title(p, "Ronda superada", "Siguiente en 8 segundos"); }
+			for (ServerPlayer p : all) { if (back.contains(p.getUUID()) && p.isAlive()) spawn(p); title(p, "Ronda superada", "Siguiente en " + BREAK + " segundos"); }
 		}
 		if (now % 20 == 0) for (Zombie z : alive) {
 			ServerPlayer near = players.stream().min(java.util.Comparator.comparingDouble(p -> p.distanceToSqr(z))).orElseThrow();
@@ -275,6 +281,7 @@ public final class Zombies extends Game {
 	}
 
 	private void board() {
-		sendBoard("ZOMBIES · RONDA " + round, server.getPlayerList().getPlayers().stream().limit(8).map(p -> points(p) + "  " + p.getScoreboardName() + (down.contains(p.getUUID()) ? " (caído)" : "")).toList());
+		int left = (nextRoundAt - server.getTickCount() + 19) / 20;
+		sendBoard(nextRoundAt >= 0 ? "RONDA " + (round + 1) + " EN " + Math.max(0, left) + " s" : "ZOMBIES · RONDA " + round, server.getPlayerList().getPlayers().stream().limit(8).map(p -> points(p) + "  " + p.getScoreboardName() + (down.contains(p.getUUID()) ? " (caído)" : "")).toList());
 	}
 }

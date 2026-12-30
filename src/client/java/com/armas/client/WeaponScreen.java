@@ -33,7 +33,7 @@ public class WeaponScreen extends Screen {
 		choosing = canChoose() && mainGun.isEmpty();
 	}
 
-	public static boolean canChoose() { return GunClient.board.title().equals(Game.FFA_TITLE); }
+	public static boolean canChoose() { return GunClient.board.title().equals(Game.FFA_TITLE) || GunClient.board.title().equals(Game.LOBBY_TITLE); }
 	public List<Cell> cells() { return List.copyOf(cells); }
 	static void forget() { mainGun = sideGun = ""; }
 

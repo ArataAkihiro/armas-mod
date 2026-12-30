@@ -65,7 +65,8 @@ public class Armas implements ModInitializer {
 		ServerPlayNetworking.registerGlobalReceiver(Net.Fire.TYPE, (msg, ctx) -> Combat.fire(ctx.player(), msg));
 		ServerPlayNetworking.registerGlobalReceiver(Net.Reload.TYPE, (msg, ctx) -> Combat.reload(ctx.player()));
 		ServerPlayNetworking.registerGlobalReceiver(Net.Attach.TYPE, (msg, ctx) -> GunItem.equip(ctx.player(), msg));
-		ServerPlayNetworking.registerGlobalReceiver(Net.Loadout.TYPE, (msg, ctx) -> { if (Game.active()) Game.current().loadout(ctx.player(), msg); });
+		ServerPlayNetworking.registerGlobalReceiver(Net.Loadout.TYPE, (msg, ctx) -> { if (Game.active()) Game.current().choose(ctx.player(), msg); });
+		ServerPlayNetworking.registerGlobalReceiver(Net.Mode.TYPE, (msg, ctx) -> Game.request(ctx.player(), msg.id()));
 		ServerTickEvents.END_SERVER_TICK.register(Combat::tick);
 		ServerLifecycleEvents.SERVER_STOPPED.register(s -> Combat.clear());
 		Game.register();

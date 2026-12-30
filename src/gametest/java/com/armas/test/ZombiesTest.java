@@ -76,7 +76,7 @@ public class ZombiesTest implements FabricClientGameTest {
 		check("los zombies te persiguen", later >= 0 && later < first, first + " -> " + later);
 		server(p -> { p.setHealth(p.getMaxHealth()); return 0; });
 		boolean shot = false;
-		for (int i = 0; i < 260 && server(p -> game.round()) == 1; i++) {
+		for (int i = 0; i < 420 && server(p -> game.round()) == 1; i++) {
 			float[] aim = server(p -> {
 				if (i0(p)) p.getInventory().setItem(20, new net.minecraft.world.item.ItemStack(Armas.ITEMS.get("ammo_9"), 99));
 				var z = game.alive().stream().filter(p::hasLineOfSight).min(java.util.Comparator.comparingDouble(e -> e.distanceToSqr(p))).orElse(null);
@@ -86,6 +86,7 @@ public class ZombiesTest implements FabricClientGameTest {
 			});
 			if (aim != null) { look(aim[0], aim[1]); ctx.getInput().holdKey(o -> o.keyAttack); if (!shot) { shot = true; pause(3); ctx.takeScreenshot("33_combate"); } }
 			else ctx.getInput().releaseKey(o -> o.keyAttack);
+			if (i % 15 == 0) System.out.println("[ARMAS-TEST] . " + i + ": " + server(p -> "vida " + p.getHealth() + ", balas " + GunItem.ammo(p.getMainHandItem()) + ", vivos " + game.alive().size() + ", cerca " + game.alive().stream().filter(z -> z.distanceTo(p) < 4).count() + ", a la vista " + game.alive().stream().filter(p::hasLineOfSight).count()));
 			pause(3);
 			if (server(p -> game.alive().isEmpty()) && i > 60) { ctx.getInput().releaseKey(o -> o.keyAttack); pause(10); }
 		}

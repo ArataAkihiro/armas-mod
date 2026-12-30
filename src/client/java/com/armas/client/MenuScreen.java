@@ -45,12 +45,10 @@ public class MenuScreen extends Screen {
 		Updater.check();
 		update = Button.builder(Component.empty(), b -> Updater.run()).bounds(width - 220, height - 30, 200, 20).build();
 		updateShown = false;
-		add(x, y, "Todos contra todos", () -> play("ffa")).active = true;
-		add(x, y + 24, "Zombies", () -> play("zombies"));
-		add(x, y + 48, "Battle royale", () -> play("royale"));
-		add(x, y + 78, "Unirse a un amigo", () -> minecraft.gui.setScreen(new JoinMultiplayerScreen(this)));
-		addRenderableWidget(Button.builder(Component.literal("Opciones"), b -> minecraft.gui.setScreen(new OptionsScreen(this, minecraft.options))).bounds(x, y + 102, 98, 20).build());
-		addRenderableWidget(Button.builder(Component.literal("Salir"), b -> minecraft.stop()).bounds(x + 102, y + 102, 98, 20).build());
+		add(x, y + 24, "Crear partida", () -> play("lobby"));
+		add(x, y + 48, "Unirse a un amigo", () -> minecraft.gui.setScreen(new JoinMultiplayerScreen(this)));
+		addRenderableWidget(Button.builder(Component.literal("Opciones"), b -> minecraft.gui.setScreen(new OptionsScreen(this, minecraft.options))).bounds(x, y + 78, 98, 20).build());
+		addRenderableWidget(Button.builder(Component.literal("Salir"), b -> minecraft.stop()).bounds(x + 102, y + 78, 98, 20).build());
 	}
 
 	private Button add(int x, int y, String text, Runnable run) {

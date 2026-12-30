@@ -42,7 +42,7 @@ public final class Combat {
 	private static final List<Bullet> BULLETS = new ArrayList<>();
 	private static final Map<UUID, State> STATES = new HashMap<>();
 
-	static void clear() { BULLETS.clear(); STATES.clear(); }
+	public static void clear() { BULLETS.clear(); STATES.clear(); }
 	static void forget(ServerPlayer p) { STATES.remove(p.getUUID()); }
 	private static State state(ServerPlayer p) { return STATES.computeIfAbsent(p.getUUID(), k -> new State()); }
 

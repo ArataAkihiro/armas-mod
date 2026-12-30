@@ -156,6 +156,7 @@ public class GunTest implements FabricClientGameTest {
 
 	@Override
 	public void runTest(ClientGameTestContext context) {
+		if ("lobby".equals(System.getProperty("armas.modo"))) { new LobbyTest().runTest(context); return; }
 		if ("royale".equals(System.getProperty("armas.modo"))) { new RoyaleTest().runTest(context); return; }
 		if ("zombies".equals(System.getProperty("armas.modo"))) { new ZombiesTest().runTest(context); return; }
 		ctx = context;
@@ -224,6 +225,9 @@ public class GunTest implements FabricClientGameTest {
 		hold("vector"); look(6);
 		hold(in, 11); pause(6);
 		check("Vector 1090 dpm: ~10 balas en 0,55 s", Math.abs(19 - ammo() - 10) <= 1, 19 - ammo());
+		hold("vector"); look(6);
+		hold(in, 85); pause(4);
+		check("recarga sola con el gatillo apretado", ctx.computeOnClient(m -> m.player.getInventory().getItem(20).getCount()) < 50, "reserva " + ctx.computeOnClient(m -> m.player.getInventory().getItem(20).getCount()));
 		hold("vector"); target(1.0);
 		in.holdKey(op -> op.keyUse); pause(8);
 		hold(in, 5); pause(5);

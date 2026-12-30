@@ -34,6 +34,7 @@ public final class Invite {
 				x.setMessage(Component.literal("¡Copiada! Pásasela a tus amigos"));
 			}).bounds(width / 2 - 130, 8, 260, 20).build();
 			Screens.getWidgets(screen).add(b);
+			if (ModeScreen.canOpen(mc)) Screens.getWidgets(screen).add(Button.builder(Component.literal("Cambiar de modo"), x -> mc.gui.setScreen(new ModeScreen())).bounds(width / 2 - 75, height - 28, 150, 20).build());
 		});
 	}
 

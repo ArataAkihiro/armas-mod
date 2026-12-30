@@ -3,9 +3,13 @@ package com.armas.game;
 import com.armas.Armas;
 import com.armas.GunItem;
 import com.armas.Net;
+import com.armas.Combat;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.function.Supplier;
 import java.util.UUID;
 import net.fabricmc.fabric.api.entity.event.v1.ServerLivingEntityEvents;
 import net.fabricmc.fabric.api.entity.event.v1.ServerPlayerEvents;
@@ -32,7 +36,12 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.clock.WorldClocks;
+import net.minecraft.resources.ResourceKey;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.ai.attributes.Attributes;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.level.storage.LevelData;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.gamerules.GameRules;
 import net.minecraft.world.scores.PlayerTeam;
@@ -43,6 +52,13 @@ public abstract class Game {
 	/** Las partidas viven en mundos "armas-partida-modo-fecha"; cualquier otro mundo no se toca. */
 	public static final String PREFIX = "armas-partida-";
 	public static final String FFA_TITLE = "TODOS CONTRA TODOS";
+	public static final String LOBBY_TITLE = "LOBBY";
+	private static final Set<String> MODES = Set.of("lobby", "ffa", "race", "zombies", "royale");
+	/** Mapas ya construidos y armas elegidas: se conservan al cambiar de modo. */
+	private static final Map<String, Object> MAPS = new HashMap<>();
+	private static final Map<UUID, Net.Loadout> LOADOUTS = new HashMap<>();
+	private static String next;
+	private static int nextAt;
 	private static Game current;
 
 	protected final MinecraftServer server;
@@ -50,9 +66,11 @@ public abstract class Game {
 	protected final RandomSource rnd = RandomSource.create();
 	private final Map<UUID, Integer> lastHurt = new HashMap<>();
 
-	Game(MinecraftServer server) {
+	Game(MinecraftServer server, String dimension) {
 		this.server = server;
-		this.level = server.overworld();
+		ServerLevel own = server.getLevel(ResourceKey.create(Registries.DIMENSION, Armas.id(dimension)));
+		this.level = own != null ? own : server.overworld(); // el lobby usa el mundo principal
+		server.setRespawnData(LevelData.RespawnData.of(level.dimension(), new BlockPos(0, 70, 0), 0, 0));
 		GameRules r = level.getGameRules();
 		for (var rule : List.of(GameRules.ADVANCE_TIME, GameRules.ADVANCE_WEATHER, GameRules.SPAWN_MOBS, GameRules.SPAWN_MONSTERS, GameRules.SPAWN_PATROLS, GameRules.SPAWN_PHANTOMS,
 			GameRules.SPAWN_WANDERING_TRADERS, GameRules.NATURAL_HEALTH_REGENERATION, GameRules.SHOW_ADVANCEMENT_MESSAGES, GameRules.MOB_DROPS, GameRules.MOB_GRIEFING, GameRules.LOCATOR_BAR)) r.set(rule, false, server);
@@ -68,7 +86,75 @@ public abstract class Game {
 	abstract void tick();
 	boolean allowDamage(ServerPlayer p, ServerPlayer attacker) { return true; }
 	void damaged(LivingEntity victim, ServerPlayer attacker) {}
-	public void loadout(ServerPlayer p, Net.Loadout choice) {}
+	/** El jugador acaba de elegir armas en el menú. */
+	void chosen(ServerPlayer p) {}
+
+	public void choose(ServerPlayer p, Net.Loadout c) {
+		if (!valid(c.main(), false) || !valid(c.side(), true)) return;
+		LOADOUTS.put(p.getUUID(), c);
+		if (p.isAlive()) chosen(p);
+	}
+	private static boolean valid(String id, boolean pistol) { return id.isEmpty() || Armas.ITEMS.get(id) instanceof GunItem g && g.stats.cls().equals("pistol") == pistol; }
+	static Net.Loadout loadout(ServerPlayer p) { return LOADOUTS.getOrDefault(p.getUUID(), new Net.Loadout("", "")); }
+
+	// ---- cambio de modo ----
+	private static Game create(MinecraftServer s, String mode) {
+		return switch (mode) { case "ffa" -> new Ffa(s, false); case "race" -> new Ffa(s, true); case "zombies" -> new Zombies(s); case "royale" -> new Royale(s); default -> new Lobby(s); };
+	}
+
+	boolean host(ServerPlayer p) { return server.isSingleplayerOwner(p.nameAndId()); }
+
+	/** Solo el anfitrión puede cambiar de modo. */
+	public static boolean request(ServerPlayer p, String mode) {
+		if (current == null || !MODES.contains(mode) || !current.host(p)) return false;
+		change(mode);
+		return true;
+	}
+
+	static void change(String mode) {
+		if (next != null) return;
+		next = mode;
+		nextAt = current.server.getTickCount() + 10; // da tiempo a que se vea el aviso antes de construir el mapa
+		for (ServerPlayer p : current.server.getPlayerList().getPlayers()) title(p, "", "Preparando " + switch (mode) { case "ffa" -> "todos contra todos"; case "race" -> "carrera de armas"; case "zombies" -> "zombies"; case "royale" -> "battle royale"; default -> "el lobby"; } + "...");
+	}
+
+	private static void applyChange(MinecraftServer s) {
+		var players = List.copyOf(s.getPlayerList().getPlayers());
+		if (s.getTickCount() < nextAt || players.stream().anyMatch(p -> !p.isAlive()) && s.getTickCount() < nextAt + 100) return;
+		String mode = next;
+		next = null;
+		current.stop();
+		Combat.clear();
+		List<Entity> left = new ArrayList<>();
+		current.level.getAllEntities().forEach(e -> { if (!(e instanceof Player) && !(e instanceof ItemFrame)) left.add(e); });
+		left.forEach(e -> e.discard());
+		current = create(s, mode);
+		for (ServerPlayer p : players) {
+			p.stopFallFlying(); p.stopUsingItem(); p.removeAllEffects(); p.clearFire();
+			p.getInventory().clearContent();
+			p.getAttribute(Attributes.MAX_HEALTH).setBaseValue(20); p.getAttribute(Attributes.MOVEMENT_SPEED).setBaseValue(.1);
+			p.setDeltaMovement(0, 0, 0); p.fallDistance = 0;
+			current.hideName(p);
+			current.join(p);
+		}
+		if (current instanceof Royale r) r.begin();
+	}
+
+	/** Limpieza propia del modo antes de pasar a otro. */
+	void stop() {}
+
+	/** Coloca al jugador en el espacio de este modo, venga de donde venga. */
+	void put(ServerPlayer p, double x, double y, double z) {
+		if (p.level() == level) p.teleportTo(x, y, z); else p.teleportTo(level, x, y, z, Set.of(), p.getYRot(), p.getXRot(), true);
+	}
+
+	@SuppressWarnings("unchecked")
+	static <T> T map(String key, Supplier<T> build) {
+		Object m = MAPS.get(key);
+		if (m == null) MAPS.put(key, m = build.get());
+		return (T) m;
+	}
+
 	/** Clic derecho en un bloque o marco. Devuelve true si el modo lo ha usado. */
 	boolean use(ServerPlayer p, BlockPos pos) { return false; }
 
@@ -78,10 +164,10 @@ public abstract class Game {
 	public static void register() {
 		ServerLifecycleEvents.SERVER_STARTED.register(s -> {
 			String name = s.getWorldData().getLevelName();
-			if (name.startsWith(PREFIX)) current = name.startsWith(PREFIX + "zombies") ? new Zombies(s) : name.startsWith(PREFIX + "royale") ? new Royale(s) : new Ffa(s);
+			if (name.startsWith(PREFIX)) current = create(s, name.substring(PREFIX.length()).split("-")[0]);
 		});
-		ServerLifecycleEvents.SERVER_STOPPED.register(s -> current = null);
-		ServerTickEvents.END_SERVER_TICK.register(s -> { if (current != null) { current.upkeep(); current.tick(); } });
+		ServerLifecycleEvents.SERVER_STOPPED.register(s -> { current = null; next = null; MAPS.clear(); LOADOUTS.clear(); });
+		ServerTickEvents.END_SERVER_TICK.register(s -> { if (current != null) { if (next != null) applyChange(s); current.upkeep(); current.tick(); } });
 		ServerPlayConnectionEvents.JOIN.register((h, sender, s) -> { if (current != null) { current.hideName(h.player); current.join(h.player); } });
 		ServerPlayConnectionEvents.DISCONNECT.register((h, s) -> { if (current != null) current.leave(h.player); });
 		ServerPlayerEvents.AFTER_RESPAWN.register((old, p, alive) -> { if (current != null) current.spawn(p); });
