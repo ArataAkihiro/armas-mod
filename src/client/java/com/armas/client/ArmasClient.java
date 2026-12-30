@@ -1,0 +1,49 @@
+package com.armas.client;
+
+import com.armas.Net;
+import com.armas.game.Game;
+import java.util.List;
+import net.fabricmc.api.ClientModInitializer;
+import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
+import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
+import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
+import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry;
+import net.fabricmc.fabric.api.client.rendering.v1.hud.VanillaHudElements;
+import net.fabricmc.fabric.api.event.client.player.ClientPreAttackCallback;
+import net.minecraft.client.Minecraft;
+import net.minecraft.network.chat.Component;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.util.HttpUtil;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+public class ArmasClient implements ClientModInitializer {
+	public static final Logger LOG = LoggerFactory.getLogger("armas");
+
+	@Override
+	public void onInitializeClient() {
+		GunClient.init();
+		ClientTickEvents.END_CLIENT_TICK.register(mc -> { GunClient.tick(mc); openToFriends(mc); });
+		ClientPreAttackCallback.EVENT.register((mc, player, clicks) -> {
+			if (GunClient.gun().isEmpty()) return false;
+			if (clicks > 0) GunClient.clicked = true;
+			return true;
+		});
+		ClientPlayNetworking.registerGlobalReceiver(Net.Hit.TYPE, (msg, ctx) -> GunClient.hit(msg.kind()));
+		ClientPlayNetworking.registerGlobalReceiver(Net.Board.TYPE, (msg, ctx) -> GunClient.board = msg);
+		ClientPlayConnectionEvents.DISCONNECT.register((h, mc) -> GunClient.board = new Net.Board("", List.of()));
+		for (var id : List.of(VanillaHudElements.CROSSHAIR, VanillaHudElements.HEALTH_BAR, VanillaHudElements.ARMOR_BAR, VanillaHudElements.FOOD_BAR, VanillaHudElements.INFO_BAR,
+			VanillaHudElements.INFO_BAR_FOREGROUND, VanillaHudElements.EXPERIENCE_LEVEL)) HudElementRegistry.removeElement(id);
+		HudElementRegistry.attachElementBefore(VanillaHudElements.HOTBAR, com.armas.Armas.id("hud"), new GunHud());
+	}
+
+	/** Las partidas se abren solas en LAN; e4mc, si está instalado, da la dirección de internet. */
+	private static void openToFriends(Minecraft mc) {
+		var server = mc.getSingleplayerServer();
+		if (mc.player == null || server == null || server.isPublished() || !Game.active()) return;
+		// Puerto fijo para Tailscale o playit.gg; si está ocupado, uno libre
+		int port = HttpUtil.isPortAvailable(25565) ? 25565 : HttpUtil.getAvailablePort();
+		if (server.publishServer(MinecraftServer.MultiplayerScope.LAN, port))
+			mc.gui.hud.getChat().addClientSystemMessage(Component.literal("Partida abierta en el puerto " + port + ". Tus amigos entran con \"Unirse a un amigo\"."));
+	}
+}

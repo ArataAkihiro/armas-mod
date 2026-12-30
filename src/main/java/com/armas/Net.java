@@ -1,0 +1,42 @@
+package com.armas;
+
+import io.netty.buffer.ByteBuf;
+import java.util.List;
+import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
+import net.minecraft.network.codec.ByteBufCodecs;
+import net.minecraft.network.codec.StreamCodec;
+import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
+
+public final class Net {
+	public record Fire(float yaw, float pitch, boolean aiming) implements CustomPacketPayload {
+		public static final Type<Fire> TYPE = new Type<>(Armas.id("fire"));
+		public static final StreamCodec<ByteBuf, Fire> CODEC = StreamCodec.composite(ByteBufCodecs.FLOAT, Fire::yaw, ByteBufCodecs.FLOAT, Fire::pitch, ByteBufCodecs.BOOL, Fire::aiming, Fire::new);
+		@Override public Type<Fire> type() { return TYPE; }
+	}
+
+	public record Reload() implements CustomPacketPayload {
+		public static final Type<Reload> TYPE = new Type<>(Armas.id("reload"));
+		public static final StreamCodec<ByteBuf, Reload> CODEC = StreamCodec.unit(new Reload());
+		@Override public Type<Reload> type() { return TYPE; }
+	}
+
+	/** kind: 0 impacto, 1 cabeza, 2 baja */
+	public record Hit(int kind) implements CustomPacketPayload {
+		public static final Type<Hit> TYPE = new Type<>(Armas.id("hit"));
+		public static final StreamCodec<ByteBuf, Hit> CODEC = StreamCodec.composite(ByteBufCodecs.VAR_INT, Hit::kind, Hit::new);
+		@Override public Type<Hit> type() { return TYPE; }
+	}
+
+	public record Board(String title, List<String> lines) implements CustomPacketPayload {
+		public static final Type<Board> TYPE = new Type<>(Armas.id("board"));
+		public static final StreamCodec<ByteBuf, Board> CODEC = StreamCodec.composite(ByteBufCodecs.STRING_UTF8, Board::title, ByteBufCodecs.STRING_UTF8.apply(ByteBufCodecs.list()), Board::lines, Board::new);
+		@Override public Type<Board> type() { return TYPE; }
+	}
+
+	static void register() {
+		PayloadTypeRegistry.serverboundPlay().register(Fire.TYPE, Fire.CODEC);
+		PayloadTypeRegistry.serverboundPlay().register(Reload.TYPE, Reload.CODEC);
+		PayloadTypeRegistry.clientboundPlay().register(Hit.TYPE, Hit.CODEC);
+		PayloadTypeRegistry.clientboundPlay().register(Board.TYPE, Board.CODEC);
+	}
+}

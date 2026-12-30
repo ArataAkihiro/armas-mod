@@ -1,0 +1,1 @@
+{"schemaVersion":1,"id":"armas-test","version":"1.0.0","name":"Armas test","environment":"*","entrypoints":{"fabric-client-gametest":["com.armas.test.GunTest"]},"depends":{"armas":"*"}}

@@ -1,0 +1,4 @@
+{"schemaVersion":1,"id":"armas","version":"${version}","name":"Armas","description":"Shooter para jugar con amigos","license":"All-Rights-Reserved","environment":"*",
+"entrypoints":{"main":["com.armas.Armas"],"client":["com.armas.client.ArmasClient"]},
+"mixins":[{"config":"armas.client.mixins.json","environment":"client"}],
+"depends":{"fabricloader":">=0.20.1","minecraft":"~26.3","java":">=25","fabric-api":"*"}}
