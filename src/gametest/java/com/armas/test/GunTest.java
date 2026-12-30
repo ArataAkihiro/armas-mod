@@ -23,6 +23,7 @@ import net.minecraft.world.item.ItemStack;
 public class GunTest implements FabricClientGameTest {
 	private final List<String> failures = new ArrayList<>();
 	private ClientGameTestContext ctx;
+	private net.minecraft.client.Minecraft mc;
 	private Husk dummy;
 
 	/** Con -Darmas.watch=true va a velocidad real para poder verlo. */
@@ -43,7 +44,7 @@ public class GunTest implements FabricClientGameTest {
 
 	private void check(String name, boolean ok, Object got) {
 		System.out.println("[ARMAS-TEST] " + (ok ? "OK    " : "FALLO ") + name + " -> " + got);
-		ctx.runOnClient(mc -> { if (mc.player != null) mc.gui.hud.getChat().addClientSystemMessage(Component.literal((ok ? "§a[OK] " : "§c[FALLO] ") + name + " -> " + got)); });
+		mc.execute(() -> { if (mc.player != null) mc.gui.hud.getChat().addClientSystemMessage(Component.literal((ok ? "§a[OK] " : "§c[FALLO] ") + name + " -> " + got)); });
 		if (!ok) failures.add(name + " -> " + got);
 	}
 
@@ -103,13 +104,63 @@ public class GunTest implements FabricClientGameTest {
 		System.out.println("[ARMAS-TEST] pantalla final: " + screen());
 	}
 
+	private void click(String key) {
+		var c = ctx.computeOnClient(mc -> ((com.armas.client.WeaponScreen) mc.gui.screen()).cells().stream().filter(q -> q.key().equals(key)).findFirst().orElse(null));
+		check("existe " + key, c != null, c);
+		if (c == null) return;
+		double k = ctx.computeOnClient(mc -> (double) mc.getWindow().getGuiScale());
+		ctx.getInput().setCursorPos((c.x() + c.w() / 2.0) * k, (c.y() + c.h() / 2.0) * k); pause(3);
+		ctx.getInput().pressMouse(com.mojang.blaze3d.platform.InputConstants.MOUSE_BUTTON_LEFT); pause(6);
+	}
+	private String held(String slot) { return ctx.computeOnClient(mc -> GunItem.attachment(mc.player.getMainHandItem(), slot.charAt(0))); }
+
+	/** Objetos del suelo y menús, con clics reales. */
+	private void equipment(net.fabricmc.fabric.api.client.gametest.v1.TestInput in) {
+		var game = (com.armas.game.Ffa) Game.current();
+		server(p -> {
+			// Dos rivales en medio del mapa: 60 apariciones seguidas
+			var eyes = List.of(new net.minecraft.world.phys.Vec3(.5, 65.6, 20.5), new net.minecraft.world.phys.Vec3(.5, 65.6, -20.5));
+			var points = new ArrayList<net.minecraft.world.phys.Vec3>();
+			for (int i = 0; i < 60; i++) points.add(game.spawnPoint(eyes));
+			double near = points.stream().mapToDouble(c -> eyes.stream().mapToDouble(c::distanceTo).min().getAsDouble()).min().getAsDouble();
+			long seen = points.stream().filter(c -> eyes.stream().anyMatch(e -> p.level().clip(new net.minecraft.world.level.ClipContext(e, c.add(0, 1.5, 0), net.minecraft.world.level.ClipContext.Block.VISUAL, net.minecraft.world.level.ClipContext.Fluid.NONE, p)).getType() == net.minecraft.world.phys.HitResult.Type.MISS)).count();
+			double step = 999; for (int i = 1; i < 60; i++) step = Math.min(step, points.get(i).distanceTo(points.get(i - 1)));
+			long distinct = points.stream().distinct().count();
+			check("apariciones variadas, lejos y sin ser vistas", near >= 20 && seen <= 2 && step >= 10 && distinct >= 35, distinct + " puntos distintos, rival a " + Math.round(near) + " m como minimo, " + seen + " a la vista, " + Math.round(step) + " m entre seguidas");
+		});
+		server(p -> check("objetos por el suelo", game.items() >= 30, game.items()));
+		var at = ctx.computeOnClient(m -> game.firstSpot().getFirst().position());
+		server(p -> p.setGameMode(net.minecraft.world.level.GameType.SPECTATOR));
+		view("22_suelo", at.x, at.y + .6, at.z + 2.5, 180, 40);
+		server(p -> { var e = game.firstSpot().getFirst(); p.setGameMode(net.minecraft.world.level.GameType.ADVENTURE); p.teleportTo(e.getX(), e.getY(), e.getZ()); }); pause(25);
+		server(p -> check("se recogen", !game.firstSpot().getFirst().isAlive(), game.items()));
+		server(p -> p.kill(p.level())); pause(15); // reaparece: puede cambiar de armas al momento
+		in.pressKey(com.mojang.blaze3d.platform.InputConstants.KEY_B); pause(8);
+		check("B abre el menu", ctx.computeOnClient(mc -> mc.gui.screen() instanceof com.armas.client.WeaponScreen), "");
+		click("clase:ar"); click("arma:m416"); ctx.takeScreenshot("23_elegir");
+		check("arma elegida al momento", ctx.computeOnClient(mc -> mc.player.getMainHandItem().is(Armas.ITEMS.get("m416"))), "");
+		server(p -> { p.getInventory().add(new ItemStack(Armas.ITEMS.get("silencer"))); p.getInventory().add(new ItemStack(Armas.ITEMS.get("extmag"))); p.getInventory().add(new ItemStack(Armas.ITEMS.get("x4"))); });
+		click("tab:accesorios"); click("poner:silencer"); click("poner:x4"); click("poner:extmag"); ctx.takeScreenshot("24_accesorios");
+		check("pone accesorios y cambia la mira", held("M").equals("silencer") && held("S").equals("x4") && held("C").equals("extmag"), held("S") + " " + held("M") + " " + held("C"));
+		check("devuelve la mira anterior", ctx.computeOnClient(mc -> mc.player.getInventory().contains(new ItemStack(Armas.ITEMS.get("reddot")))), "");
+		click("ranura:M");
+		check("quita con un clic", held("M").isEmpty() && ctx.computeOnClient(mc -> mc.player.getInventory().contains(new ItemStack(Armas.ITEMS.get("silencer")))), held("M"));
+		in.pressKey(com.mojang.blaze3d.platform.InputConstants.KEY_B); pause(5);
+		check("B lo cierra", ctx.computeOnClient(mc -> mc.gui.screen() == null), "");
+		server(p -> p.kill(p.level())); pause(15);
+		check("conserva el arma al reaparecer", ctx.computeOnClient(mc -> mc.player.getMainHandItem().is(Armas.ITEMS.get("m416"))), "");
+		pause(45);
+	}
+
 	private int ammo() { return ctx.computeOnClient(mc -> GunItem.ammo(mc.player.getMainHandItem())); }
 
 	@Override
 	public void runTest(ClientGameTestContext context) {
+		if ("royale".equals(System.getProperty("armas.modo"))) { new RoyaleTest().runTest(context); return; }
 		if ("zombies".equals(System.getProperty("armas.modo"))) { new ZombiesTest().runTest(context); return; }
 		ctx = context;
-		ctx.runOnClient(mc -> org.lwjgl.sdl.SDLVideo.SDL_RaiseWindow(mc.getWindow().handle()));
+		mc = ctx.computeOnClient(m -> m);
+		ctx.runOnClient(mc -> { mc.options.getSoundSourceOptionInstance(net.minecraft.sounds.SoundSource.MASTER).set(0.0); if (Boolean.getBoolean("armas.frente")) org.lwjgl.sdl.SDLVideo.SDL_RaiseWindow(mc.getWindow().handle()); });
 		ctx.waitForScreen(MenuScreen.class);
 		pause(20);
 		ctx.takeScreenshot("01_menu");
@@ -150,6 +201,7 @@ public class GunTest implements FabricClientGameTest {
 			check("boton de copiar", ctx.computeOnClient(mc -> net.fabricmc.fabric.api.client.screen.v1.Screens.getWidgets(mc.gui.screen()).stream().anyMatch(w -> w.getMessage().getString().startsWith("Copiar dirección: ") && w.getMessage().getString().endsWith(".e4mc.link"))), "visible con dirección");
 			ctx.setScreen(() -> null); exit(); if (!failures.isEmpty()) throw new AssertionError("Fallos: " + failures); return; }
 		var in = ctx.getInput();
+		equipment(in);
 		hold("akm"); target(1.0);
 				in.holdKey(op -> op.keyUse); pause(12);
 		ctx.takeScreenshot("04_akm_hierro");

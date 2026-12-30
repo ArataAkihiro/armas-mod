@@ -74,11 +74,26 @@ final class Complex {
 		for (int w = 9; w <= 12; w++) for (int y = 0; y <= 2; y++)
 			blocks.add(ax != bx ? new BlockPos(O + bx * S, Y + y, O + az * S + w) : new BlockPos(O + ax * S + w, Y + y, O + bz * S));
 		doors.put(key, blocks);
+		BlockPos panel = ax != bx ? new BlockPos(O + bx * S, Y + 1, O + az * S + 8) : new BlockPos(O + ax * S + 8, Y + 1, O + bz * S);
+		stations.put(panel, new Station("barricada", key, 0, panel));
+		level.setBlock(panel, Blocks.OAK_LOG.defaultBlockState(), 18);
 		for (BlockPos p : blocks) stations.put(p, new Station("puerta", key, cost, blocks.get(4)));
 	}
 
 	void resetDoors() { doors.values().forEach(l -> l.forEach(p -> level.setBlock(p, Blocks.SPRUCE_PLANKS.defaultBlockState(), 3))); }
 	void open(String key) { doors.get(key).forEach(p -> level.setBlock(p, Blocks.AIR.defaultBlockState(), 3)); }
+
+	/** Tablas de una puerta abierta: las dos filas de abajo; por encima se puede disparar. */
+	List<BlockPos> boards(String key) { return doors.get(key).stream().filter(p -> p.getY() < Y + 2).sorted(java.util.Comparator.comparingInt(BlockPos::getY)).toList(); }
+
+	/** Pone o quita hasta dos tablas. Devuelve cuántas ha cambiado. */
+	int board(String key, boolean put, java.util.function.Predicate<BlockPos> free) {
+		int n = 0;
+		var list = new ArrayList<>(boards(key));
+		if (!put) java.util.Collections.reverse(list);
+		for (BlockPos p : list) if (n < 2 && level.getBlockState(p).isAir() == put && (!put || free.test(p))) { level.setBlock(p, (put ? Blocks.OAK_PLANKS : Blocks.AIR).defaultBlockState(), 3); n++; }
+		return n;
+	}
 
 	private void cell(int cx, int cz) {
 		ox = O + cx * S; oz = O + cz * S;

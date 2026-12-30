@@ -6,6 +6,7 @@ import java.util.function.Consumer;
 import net.minecraft.ChatFormatting;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.network.chat.Component;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.SlotAccess;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.inventory.ClickAction;
@@ -95,6 +96,28 @@ public class GunItem extends Item {
 		return false;
 	}
 
+	public static String slotName(char s) { return switch (s) { case 'S' -> "Mira"; case 'M' -> "Bocacha"; case 'G' -> "Empuñadura"; case 'C' -> "Cargador"; default -> "Culata"; }; }
+
+	/** Petición del menú. Se valida todo: el accesorio tiene que estar en el inventario y encajar en el arma. */
+	static void equip(ServerPlayer p, Net.Attach msg) {
+		if (!p.isAlive() || p.isSpectator() || msg.gunSlot() < 0 || msg.gunSlot() >= 36 || msg.slot() < 0 || msg.slot() >= SLOTS.length()) return;
+		var inv = p.getInventory();
+		ItemStack gun = inv.getItem(msg.gunSlot());
+		char slot = SLOTS.charAt(msg.slot());
+		if (!(gun.getItem() instanceof GunItem item) || item.stats.slots().indexOf(slot) < 0) return;
+		String old = attachment(gun, slot);
+		if (msg.id().equals(old)) return;
+		if (!msg.id().isEmpty()) {
+			ItemStack found = ItemStack.EMPTY;
+			for (int i = 0; i < 36 && found.isEmpty(); i++) if (inv.getItem(i).getItem() instanceof AttachmentItem a && a.id.equals(msg.id()) && a.slot == slot) found = inv.getItem(i);
+			if (found.isEmpty()) return;
+			found.shrink(1);
+		}
+		setAttachment(gun, slot, msg.id());
+		item.clampAmmo(gun, p);
+		if (!old.isEmpty()) { ItemStack back = new ItemStack(Armas.ITEMS.get(old)); if (!inv.add(back)) p.level().addFreshEntity(new net.minecraft.world.entity.item.ItemEntity(p.level(), p.getX(), p.getY(), p.getZ(), back)); }
+	}
+
 	private void clampAmmo(ItemStack gun, Player player) {
 		int extra = ammo(gun) - magSize(gun);
 		if (extra <= 0) return;
@@ -110,8 +133,7 @@ public class GunItem extends Item {
 		if (power > 0) out.accept(Component.literal("Mejora nivel " + power).withStyle(ChatFormatting.GOLD));
 		for (char s : stats.slots().toCharArray()) {
 			String id = attachment(stack, s);
-			String label = switch (s) { case 'S' -> "Mira"; case 'M' -> "Bocacha"; case 'G' -> "Empuñadura"; case 'C' -> "Cargador"; default -> "Culata"; };
-			out.accept(Component.literal(label + ": ").append(id.isEmpty() ? Component.literal("—") : Component.translatable("item.armas." + id))
+			out.accept(Component.literal(slotName(s) + ": ").append(id.isEmpty() ? Component.literal("—") : Component.translatable("item.armas." + id))
 				.withStyle(id.isEmpty() ? ChatFormatting.DARK_GRAY : ChatFormatting.AQUA));
 		}
 	}

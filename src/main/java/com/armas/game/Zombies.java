@@ -28,6 +28,7 @@ import net.minecraft.world.entity.decoration.ItemFrame;
 import net.minecraft.world.entity.monster.zombie.Zombie;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.GameType;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 
 /** Cooperativo por rondas: puntos, puertas, armas en la pared, ventajas y un jefe cada 10 rondas. */
@@ -37,7 +38,9 @@ public final class Zombies extends Game {
 	private final Map<UUID, Set<String>> perks = new HashMap<>();
 	private final Map<UUID, Integer> lastUse = new HashMap<>();
 	private final Set<UUID> down = new HashSet<>();
-	private final Set<String> open = new HashSet<>();
+	private final Set<String> open = new HashSet<>(), opened = new HashSet<>();
+	/** Reparaciones pagadas por ronda, para que no se puedan fabricar puntos. */
+	private final Map<UUID, Integer> repairs = new HashMap<>();
 	private final List<Zombie> alive = new ArrayList<>();
 	private int round, toSpawn, nextRoundAt = -1, restartAt = -1;
 	private boolean bossPending;
@@ -65,7 +68,7 @@ public final class Zombies extends Game {
 	private void reset() {
 		alive.forEach(z -> z.discard()); alive.clear();
 		map.resetDoors();
-		open.clear(); open.add("2,2");
+		open.clear(); opened.clear(); open.add("2,2");
 		perks.clear(); down.clear();
 		round = 0; toSpawn = 0; restartAt = -1; bossPending = false;
 		nextRoundAt = server.getTickCount() + 200;
@@ -79,6 +82,8 @@ public final class Zombies extends Game {
 		title(p, "Complejo 9", "Sobrevivid. Clic derecho para comprar");
 		board();
 	}
+
+	@Override boolean showNames() { return true; }
 
 	@Override void leave(ServerPlayer p) { down.remove(p.getUUID()); }
 
@@ -122,7 +127,7 @@ public final class Zombies extends Game {
 
 	private String label(ServerPlayer p, Station s) {
 		return switch (s.kind()) {
-			case "puerta" -> "Abrir puerta"; case "caja" -> "Caja misteriosa: arma al azar"; case "mejora" -> "Mejorar arma (+75% de daño)"; case "accesorios" -> "Accesorios al azar para tu arma"; case "municion" -> "Munición para tus armas";
+			case "puerta" -> "Abrir puerta"; case "barricada" -> "Reparar barricada"; case "caja" -> "Caja misteriosa: arma al azar"; case "mejora" -> "Mejorar arma (+75% de daño)"; case "accesorios" -> "Accesorios al azar para tu arma"; case "municion" -> "Munición para tus armas";
 			case "vida" -> "Ventaja: 10 corazones más"; case "velocidad" -> "Ventaja: correr más"; case "medico" -> "Ventaja: curación rápida";
 			default -> (owns(p, s.arg()) ? "Munición de " : "") + Armas.ITEMS.get(s.arg()).getName(new ItemStack(Armas.ITEMS.get(s.arg()))).getString();
 		};
@@ -134,11 +139,17 @@ public final class Zombies extends Game {
 		int now = server.getTickCount();
 		if (now - lastUse.getOrDefault(p.getUUID(), -99) < 12) return true;
 		lastUse.put(p.getUUID(), now);
+		if (s.kind().equals("barricada")) {
+			if (!opened.contains(s.arg())) return true;
+			int n = map.board(s.arg(), true, b -> level.getEntitiesOfClass(LivingEntity.class, new AABB(b)).isEmpty());
+			if (n > 0) { int paid = repairs.merge(p.getUUID(), 1, Integer::sum); if (paid <= 8) addPoints(p, 10); say(p, "Barricada reparada", SoundEvents.WOOD_PLACE); }
+			return true;
+		}
 		int cost = cost(p, s);
 		ItemStack held = p.getMainHandItem();
 		if (points(p) < cost) { say(p, "Te faltan " + (cost - points(p)) + " puntos", SoundEvents.VILLAGER_NO); return true; }
 		switch (s.kind()) {
-			case "puerta" -> { if (level.getBlockState(pos).isAir()) return false; map.open(s.arg()); for (String c : s.arg().split("\\|")) open.add(c); }
+			case "puerta" -> { if (opened.contains(s.arg())) return false; opened.add(s.arg()); map.open(s.arg()); for (String c : s.arg().split("\\|")) open.add(c); }
 			case "arma" -> { if (owns(p, s.arg())) { for (int i = 0; i < 9; i++) if (p.getInventory().getItem(i).is(Armas.ITEMS.get(s.arg()))) ammo(p, p.getInventory().getItem(i)); } else give(p, s.arg()); }
 			case "caja" -> { var options = Armas.GUNS.stream().map(g -> g.stats.id()).filter(id -> !owns(p, id)).toList(); give(p, options.get(rnd.nextInt(options.size()))); }
 			case "municion" -> { for (int i = 0; i < 9; i++) if (p.getInventory().getItem(i).getItem() instanceof GunItem) ammo(p, p.getInventory().getItem(i)); }
@@ -179,6 +190,7 @@ public final class Zombies extends Game {
 
 	private void startRound() {
 		round++;
+		repairs.clear();
 		int players = Math.max(1, fighting().size());
 		toSpawn = 5 + round * 3 + (players - 1) * (2 + round);
 		bossPending = round % 10 == 0;
@@ -244,13 +256,20 @@ public final class Zombies extends Game {
 			z.setTarget(near);
 			if (near.distanceTo(z) > 45 || z.getY() < Complex.Y - 3) { Vec3 v = spawnPoint(players); z.teleportTo(v.x, v.y, v.z); }
 		}
+		// Los zombies arrancan las tablas que tienen delante
+		if (now % 30 == 0) for (String key : opened) {
+			var boards = map.boards(key).stream().filter(b -> !level.getBlockState(b).isAir()).toList();
+			if (boards.isEmpty() || alive.stream().noneMatch(z -> boards.stream().anyMatch(b -> b.distToCenterSqr(z.position()) < 5))) continue;
+			map.board(key, false, b -> true);
+			level.playSound(null, boards.getFirst(), SoundEvents.ZOMBIE_ATTACK_WOODEN_DOOR, SoundSource.HOSTILE, 1, 1);
+		}
 		if (now % 8 == 0) for (ServerPlayer p : players) {
 			Station best = null; double d = 3.2 * 3.2;
 			for (var e : map.stations.entrySet()) {
 				double q = e.getKey().distToCenterSqr(p.getX(), p.getEyeY(), p.getZ());
-				if (q < d && !(e.getValue().kind().equals("puerta") && level.getBlockState(e.getKey()).isAir())) { d = q; best = e.getValue(); }
+				if (q < d && !(e.getValue().kind().equals("puerta") && opened.contains(e.getValue().arg())) && !(e.getValue().kind().equals("barricada") && !opened.contains(e.getValue().arg()))) { d = q; best = e.getValue(); }
 			}
-			if (best != null && now - lastUse.getOrDefault(p.getUUID(), -99) > 30) p.sendOverlayMessage(Component.literal("Clic derecho: " + label(p, best) + "  [" + cost(p, best) + "]"));
+			if (best != null && now - lastUse.getOrDefault(p.getUUID(), -99) > 30) p.sendOverlayMessage(Component.literal("Clic derecho: " + label(p, best) + (cost(p, best) > 0 ? "  [" + cost(p, best) + "]" : "")));
 		}
 		for (ServerPlayer p : players) if (p.getY() < Complex.Y - 6) p.teleportTo(.5, Complex.Y, .5);
 	}

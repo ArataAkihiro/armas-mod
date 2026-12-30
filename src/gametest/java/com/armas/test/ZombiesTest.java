@@ -45,7 +45,7 @@ public class ZombiesTest implements FabricClientGameTest {
 	public void runTest(ClientGameTestContext context) {
 		ctx = context;
 		ctx.waitForScreen(MenuScreen.class);
-		ctx.runOnClient(mc -> org.lwjgl.sdl.SDLVideo.SDL_RaiseWindow(mc.getWindow().handle()));
+		ctx.runOnClient(mc -> { mc.options.getSoundSourceOptionInstance(net.minecraft.sounds.SoundSource.MASTER).set(0.0); if (Boolean.getBoolean("armas.frente")) org.lwjgl.sdl.SDLVideo.SDL_RaiseWindow(mc.getWindow().handle()); });
 		ctx.runOnClient(mc -> new MenuScreen() {{ init(mc.getWindow().getGuiScaledWidth(), mc.getWindow().getGuiScaledHeight()); }}.play("zombies"));
 		ctx.waitFor(mc -> mc.player != null && mc.level != null && Game.active() && mc.gui.screen() == null, 1200);
 		pause(60);
@@ -67,12 +67,14 @@ public class ZombiesTest implements FabricClientGameTest {
 		check("la puerta abre y cobra", server(p -> game.openCells().size() == 2 && game.points(p) == 0), server(p -> game.openCells() + ", " + game.points(p) + " puntos"));
 		ctx.takeScreenshot("32_puerta");
 
+		server(p -> { check("en zombies se ven los nombres", p.getTeam() != null && p.getTeam().getNameTagVisibility() == net.minecraft.world.scores.Team.Visibility.ALWAYS, p.getTeam()); return 0; });
 		server(p -> { p.teleportTo(.5, 64, .5); return 0; });
 		for (int i = 0; i < 200 && server(p -> game.alive().isEmpty()); i += 5) pause(5);
 		double first = server(p -> game.alive().stream().mapToDouble(z -> z.distanceTo(p)).min().orElse(-1));
 		pause(70);
 		double later = server(p -> game.alive().stream().mapToDouble(z -> z.distanceTo(p)).min().orElse(-1));
 		check("los zombies te persiguen", later >= 0 && later < first, first + " -> " + later);
+		server(p -> { p.setHealth(p.getMaxHealth()); return 0; });
 		boolean shot = false;
 		for (int i = 0; i < 260 && server(p -> game.round()) == 1; i++) {
 			float[] aim = server(p -> {
@@ -91,6 +93,21 @@ public class ZombiesTest implements FabricClientGameTest {
 		check("supera la ronda 1", server(p -> game.round()) == 2, "ronda " + server(p -> game.round()) + ", vivos " + server(p -> game.alive().size()));
 		check("gana puntos", server(game::points) > 400, server(game::points));
 
+		int had = server(p -> { p.setHealth(p.getMaxHealth()); return game.points(p); });
+		// Barricada: poner tablas con el panel, cobrar y no pagar de mas
+		look(-128.7f, 2); pause(12);
+		server(p -> { p.teleportTo(8.5, 64, .5); return 0; }); pause(6);
+		ctx.getInput().pressKey(o -> o.keyUse); pause(8);
+		int planks = server(p -> planks(p));
+		check("barricada reparada con clic", planks == 2 && server(game::points) == had + 10, planks + " tablas, " + server(game::points) + " puntos");
+		for (int i = 0; i < 12; i++) { ctx.getInput().pressKey(o -> o.keyUse); pause(5); }
+		check("la barricada se completa y no regala puntos", server(p -> planks(p)) > 2 && server(game::points) <= had + 80, server(p -> planks(p)) + " tablas, " + server(game::points) + " puntos");
+		ctx.takeScreenshot("32_barricada");
+		int full = server(p -> planks(p));
+		server(p -> { var z = net.minecraft.world.entity.EntityTypes.HUSK.create(p.level(), net.minecraft.world.entity.EntitySpawnReason.EVENT); z.snapTo(12.5, 64, .5, 0, 0); p.level().addFreshEntity(z); game.alive().add(z); return 0; });
+		pause(70);
+		check("los zombies arrancan tablas", server(p -> planks(p)) < full, full + " -> " + server(p -> planks(p)));
+
 		server(p -> { p.setGameMode(GameType.SPECTATOR); p.teleportTo(.5, 135, 62.5); return 0; });
 		look(180, 52); pause(50); ctx.takeScreenshot("34_mapa");
 		int[][] rooms = {{-42, -42}, {-21, -42}, {0, -21}, {21, -21}, {-42, 21}, {21, 42}};
@@ -104,6 +121,12 @@ public class ZombiesTest implements FabricClientGameTest {
 		System.setProperty("armas.menuOriginal", "true");
 		ctx.runOnClient(mc -> mc.gui.setScreen(new net.minecraft.client.gui.screens.TitleScreen()));
 		if (!failures.isEmpty()) throw new AssertionError("Fallos: " + failures);
+	}
+
+	private static int planks(ServerPlayer p) {
+		int n = 0;
+		for (var b : net.minecraft.core.BlockPos.betweenClosed(11, 64, -4, 11, 66, 4)) if (p.level().getBlockState(b).is(net.minecraft.world.level.block.Blocks.OAK_PLANKS)) n++;
+		return n;
 	}
 
 	private static boolean i0(ServerPlayer p) { return p.getInventory().getItem(20).isEmpty() && p.getMainHandItem().getItem() instanceof GunItem; }

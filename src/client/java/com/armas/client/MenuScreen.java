@@ -47,7 +47,7 @@ public class MenuScreen extends Screen {
 		updateShown = false;
 		add(x, y, "Todos contra todos", () -> play("ffa")).active = true;
 		add(x, y + 24, "Zombies", () -> play("zombies"));
-		add(x, y + 48, "Battle royale (en construcción)", () -> {}).active = false;
+		add(x, y + 48, "Battle royale", () -> play("royale"));
 		add(x, y + 78, "Unirse a un amigo", () -> minecraft.gui.setScreen(new JoinMultiplayerScreen(this)));
 		addRenderableWidget(Button.builder(Component.literal("Opciones"), b -> minecraft.gui.setScreen(new OptionsScreen(this, minecraft.options))).bounds(x, y + 102, 98, 20).build());
 		addRenderableWidget(Button.builder(Component.literal("Salir"), b -> minecraft.stop()).bounds(x + 102, y + 102, 98, 20).build());

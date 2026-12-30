@@ -44,6 +44,7 @@ public class ArmasClient implements ClientModInitializer {
 		// Puerto fijo para Tailscale o playit.gg; si está ocupado, uno libre
 		int port = HttpUtil.isPortAvailable(25565) ? 25565 : HttpUtil.getAvailablePort();
 		Invite.clear();
+		WeaponScreen.forget();
 		server.publishServer(MinecraftServer.MultiplayerScope.LAN, port);
 	}
 }

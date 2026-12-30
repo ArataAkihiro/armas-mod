@@ -1,0 +1,62 @@
+{
+ "shot_ar": {
+  "sounds": [
+   "armas:shot_ar"
+  ]
+ },
+ "shot_smg": {
+  "sounds": [
+   "armas:shot_smg"
+  ]
+ },
+ "shot_pistol": {
+  "sounds": [
+   "armas:shot_pistol"
+  ]
+ },
+ "shot_dmr": {
+  "sounds": [
+   "armas:shot_dmr"
+  ]
+ },
+ "shot_sr": {
+  "sounds": [
+   "armas:shot_sr"
+  ]
+ },
+ "shot_sg": {
+  "sounds": [
+   "armas:shot_sg"
+  ]
+ },
+ "shot_lmg": {
+  "sounds": [
+   "armas:shot_lmg"
+  ]
+ },
+ "shot_silenced": {
+  "sounds": [
+   "armas:shot_silenced"
+  ]
+ },
+ "mag_out": {
+  "sounds": [
+   "armas:mag_out"
+  ]
+ },
+ "mag_in": {
+  "sounds": [
+   "armas:mag_in"
+  ]
+ },
+ "empty": {
+  "sounds": [
+   "armas:empty"
+  ]
+ },
+ "bolt": {
+  "sounds": [
+   "armas:bolt"
+  ]
+ }
+}

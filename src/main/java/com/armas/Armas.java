@@ -55,12 +55,17 @@ public class Armas implements ModInitializer {
 		String[][] att = {{"S", "reddot", "holo", "x2", "x4", "x8"}, {"M", "silencer", "compensator", "flashhider"}, {"G", "vertical", "angled"}, {"C", "extmag", "quickmag"}, {"K", "tacstock"}};
 		for (String[] group : att) for (int i = 1; i < group.length; i++) { String a = group[i]; item(a, p -> new AttachmentItem(a, group[0].charAt(0), p)); }
 		for (String a : new String[] {"762", "556", "9", "45", "12", "300"}) item("ammo_" + a, p -> new Item(p.stacksTo(99)));
+		item("venda", p -> new HealItem(50, 5, p.stacksTo(10)));
+		item("botiquin", p -> new HealItem(120, 20, p.stacksTo(2)));
+		Sounds.register();
 		Registry.register(BuiltInRegistries.CREATIVE_MODE_TAB, id("main"), FabricCreativeModeTab.builder().title(Component.translatable("itemGroup.armas.main"))
 			.icon(() -> new ItemStack(ITEMS.get("akm"))).displayItems((params, out) -> ITEMS.values().forEach(i -> out.accept(i instanceof GunItem g ? loaded(g) : new ItemStack(i)))).build());
 
 		Net.register();
 		ServerPlayNetworking.registerGlobalReceiver(Net.Fire.TYPE, (msg, ctx) -> Combat.fire(ctx.player(), msg));
 		ServerPlayNetworking.registerGlobalReceiver(Net.Reload.TYPE, (msg, ctx) -> Combat.reload(ctx.player()));
+		ServerPlayNetworking.registerGlobalReceiver(Net.Attach.TYPE, (msg, ctx) -> GunItem.equip(ctx.player(), msg));
+		ServerPlayNetworking.registerGlobalReceiver(Net.Loadout.TYPE, (msg, ctx) -> { if (Game.active()) Game.current().loadout(ctx.player(), msg); });
 		ServerTickEvents.END_SERVER_TICK.register(Combat::tick);
 		ServerLifecycleEvents.SERVER_STOPPED.register(s -> Combat.clear());
 		Game.register();

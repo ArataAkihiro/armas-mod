@@ -33,6 +33,7 @@ final class GunHud implements net.fabricmc.fabric.api.client.rendering.v1.hud.Hu
 			int ammo = GunItem.ammo(stack);
 			String count = ammo + " / " + GunClient.reserve();
 			g.fill(w - 104, h - 40, w - 8, h - 8, 0x80101216);
+			g.text(mc.font, GunClient.EQUIP.getTranslatedKeyMessage().getString() + ": equipar", w - 98, h - 51, 0xB0FFFFFF);
 			g.text(mc.font, stack.getHoverName(), w - 98, h - 35, 0xFFB8C0C8);
 			g.text(mc.font, count, w - 98, h - 21, ammo * 4 <= item.magSize(stack) ? 0xFFFF6050 : 0xFFFFFFFF);
 			if (GunClient.reloadStart >= 0) {

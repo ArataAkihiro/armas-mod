@@ -14,7 +14,6 @@ import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundEvent;
-import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.damagesource.DamageType;
 import net.minecraft.world.entity.LivingEntity;
@@ -72,9 +71,8 @@ public final class Combat {
 			b.vel = Vec3.directionFromRotation(pitch, yaw).scale(g.speed() * SPEED_SCALE / 20);
 			if (step(b)) BULLETS.add(b);
 		}
-		float pitch = switch (g.cls()) { case "sr" -> .62f; case "sg" -> .7f; case "lmg", "dmr" -> .85f; case "ar" -> 1; case "smg" -> 1.25f; default -> 1.35f; };
-		sound(level, p, SoundEvents.FIREWORK_ROCKET_BLAST, silenced ? .5f : 5, silenced ? 1.9f : pitch + p.getRandom().nextFloat() * .06f);
-		if (!silenced && !g.cls().equals("pistol") && !g.cls().equals("smg")) sound(level, p, SoundEvents.GENERIC_EXPLODE.value(), 1.6f, 1.9f);
+		sound(level, p, Sounds.get(silenced ? "shot_silenced" : "shot_" + g.cls()), silenced ? .8f : 5, .96f + p.getRandom().nextFloat() * .08f);
+		if (g.cls().equals("sr") || g.id().equals("s1897")) sound(level, p, Sounds.get("bolt"), .5f, 1);
 	}
 
 	static void sound(ServerLevel level, ServerPlayer p, SoundEvent sound, float volume, float pitch) {
@@ -94,7 +92,7 @@ public final class Combat {
 		if (!(stack.getItem() instanceof GunItem gun) || st.reloadEnd >= 0 || GunItem.ammo(stack) >= gun.magSize(stack) || reserve(p, gun) == 0) return;
 		st.reloading = stack;
 		st.reloadEnd = p.level().getServer().getTickCount() + gun.reloadTicks(stack);
-		sound(p.level(), p, SoundEvents.CROSSBOW_QUICK_CHARGE_1.value(), .8f, 1.2f);
+		sound(p.level(), p, Sounds.get("mag_out"), .7f, 1);
 	}
 
 	static void tick(MinecraftServer server) {
@@ -117,7 +115,7 @@ public final class Combat {
 				got += take;
 			}
 			stack.set(Armas.AMMO, GunItem.ammo(stack) + got);
-			sound(p.level(), p, SoundEvents.CROSSBOW_LOADING_END.value(), .8f, 1.3f);
+			sound(p.level(), p, Sounds.get("mag_in"), .7f, 1);
 		}
 	}
 

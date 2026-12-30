@@ -62,7 +62,7 @@ ATT = [ # id, nombre, ranura
  ('vertical','Empuñadura vertical','G'),('angled','Empuñadura angular','G'),
  ('extmag','Cargador ampliado','C'),('quickmag','Cargador rápido','C'),('tacstock','Culata táctica','K')]
 COL = {'black':(38,40,44),'dark':(24,25,28),'gray':(105,110,116),'steel':(74,78,84),'wood':(126,74,36),'tan':(170,142,98),'green':(74,88,56),
-       'red':(214,48,40),'glass':(92,150,190),'brass':(204,160,62)}
+       'red':(214,48,40),'white':(232,232,228),'glass':(92,150,190),'brass':(204,160,62)}
 def out(p, d):
     p = os.path.join(ROOT, p); os.makedirs(os.path.dirname(p), exist_ok=True)
     if isinstance(d, bytes): open(p, 'wb').write(d)
@@ -176,7 +176,9 @@ for a,n,s in ATT:
 for a,n in AMMO.items():
     c = {'762':'brass','556':'green','9':'tan','45':'gray','12':'red','300':'steel'}[a]
     model(f'ammo_{a}', [box(9,3,9,4,12,c),box(9.2,5,7,3.9,12.1,'dark'),box(7,9,10.5,5,11,'brass')], icon); out(A+f'items/ammo_{a}.json', {'model':M(f'ammo_{a}')}); lang[f'item.armas.ammo_{a}'] = 'Munición '+n
-lang.update({'itemGroup.armas.main':'Armas','key.category.armas.main':'Armas','key.armas.reload':'Recargar',
+for a,n,e in (('venda','Venda',[box(5,5,10,5,11,'white'),box(5.2,6.8,8.2,4.9,11.1,'red')]),('botiquin','Botiquín',[box(11,4,11,4,12,'red'),box(6,6.8,8.2,3.9,12.1,'white'),box(1.6,5,10,3.9,12.1,'white'),box(3,11,12,7,9,'dark')])):
+    model(f'heal_{a}', e, icon); out(A+f'items/{a}.json', {'model':M(f'heal_{a}')}); lang[f'item.armas.{a}'] = n
+lang.update({'itemGroup.armas.main':'Armas','key.category.armas.main':'Armas','key.armas.reload':'Recargar','key.armas.equip':'Equipar arma',
  'death.attack.armas.bullet':'%1$s cayó en el tiroteo','death.attack.armas.bullet.player':'%2$s abatió a %1$s','death.attack.armas.bullet.item':'%2$s abatió a %1$s con %3$s'})
 for l in ('es_es','es_mx','es_ar','en_us'): out(A+f'lang/{l}.json', lang)
 out('data/armas/damage_type/bullet.json', {'exhaustion':0.0,'message_id':'armas.bullet','scaling':'never'})

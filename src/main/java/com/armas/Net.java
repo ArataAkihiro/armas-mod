@@ -33,7 +33,23 @@ public final class Net {
 		@Override public Type<Board> type() { return TYPE; }
 	}
 
+	/** Pone (o quita, si id está vacío) un accesorio en el arma de esa casilla del inventario. */
+	public record Attach(int gunSlot, int slot, String id) implements CustomPacketPayload {
+		public static final Type<Attach> TYPE = new Type<>(Armas.id("attach"));
+		public static final StreamCodec<ByteBuf, Attach> CODEC = StreamCodec.composite(ByteBufCodecs.VAR_INT, Attach::gunSlot, ByteBufCodecs.VAR_INT, Attach::slot, ByteBufCodecs.STRING_UTF8, Attach::id, Attach::new);
+		@Override public Type<Attach> type() { return TYPE; }
+	}
+
+	/** Armas elegidas para aparecer; vacío = al azar. */
+	public record Loadout(String main, String side) implements CustomPacketPayload {
+		public static final Type<Loadout> TYPE = new Type<>(Armas.id("loadout"));
+		public static final StreamCodec<ByteBuf, Loadout> CODEC = StreamCodec.composite(ByteBufCodecs.STRING_UTF8, Loadout::main, ByteBufCodecs.STRING_UTF8, Loadout::side, Loadout::new);
+		@Override public Type<Loadout> type() { return TYPE; }
+	}
+
 	static void register() {
+		PayloadTypeRegistry.serverboundPlay().register(Attach.TYPE, Attach.CODEC);
+		PayloadTypeRegistry.serverboundPlay().register(Loadout.TYPE, Loadout.CODEC);
 		PayloadTypeRegistry.serverboundPlay().register(Fire.TYPE, Fire.CODEC);
 		PayloadTypeRegistry.serverboundPlay().register(Reload.TYPE, Reload.CODEC);
 		PayloadTypeRegistry.clientboundPlay().register(Hit.TYPE, Hit.CODEC);
