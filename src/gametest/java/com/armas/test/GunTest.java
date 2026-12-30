@@ -112,6 +112,7 @@ public class GunTest implements FabricClientGameTest {
 		ctx.getInput().setCursorPos((c.x() + c.w() / 2.0) * k, (c.y() + c.h() / 2.0) * k); pause(3);
 		ctx.getInput().pressMouse(com.mojang.blaze3d.platform.InputConstants.MOUSE_BUTTON_LEFT); pause(6);
 	}
+	private boolean wears(net.minecraft.world.item.Item i) { return ctx.computeOnClient(mc -> mc.player.getItemBySlot(net.minecraft.world.entity.EquipmentSlot.HEAD).is(i) || i == net.minecraft.world.item.Items.AIR && mc.player.getItemBySlot(net.minecraft.world.entity.EquipmentSlot.HEAD).isEmpty()); }
 	private void drag(String from, String to) {
 		double k = ctx.computeOnClient(mc -> (double) mc.getWindow().getGuiScale());
 		var cells = ctx.computeOnClient(mc -> ((com.armas.client.UiScreen) mc.gui.screen()).cells());
@@ -142,6 +143,13 @@ public class GunTest implements FabricClientGameTest {
 			check("apariciones variadas, lejos y sin ser vistas", near >= 20 && seen <= 2 && step >= 10 && distinct >= 35, distinct + " puntos distintos, rival a " + Math.round(near) + " m como minimo, " + seen + " a la vista, " + Math.round(step) + " m entre seguidas");
 		});
 		server(p -> check("objetos por el suelo", game.items() >= 30, game.items()));
+		// Escaleras de la casa: la de dentro y la del balcón
+		for (double[] q : new double[][] {{-22, 2.6, 5}, {-25, 2.6, 4}}) {
+			server(p -> p.teleportTo(q[0], 64, q[1])); ctx.runOnClient(m -> { m.player.setYRot(180); m.player.setXRot(0); }); pause(6);
+			in.holdKey(o -> o.keyUp); pause(28); in.releaseKey(o -> o.keyUp); pause(3);
+			double y = ctx.computeOnClient(m -> m.player.getY());
+			check("escalera de casa en x=" + q[0], Math.abs(y - 64 - q[2]) < .1, y);
+		}
 		// Baja, daño y vida baja en pantalla
 		server(p -> { p.level().getServer().getPlayerList().getPlayers().forEach(o -> { for (var k : new com.armas.Net.Kill[] {new com.armas.Net.Kill("Amigo", "Otro", "awm", true), new com.armas.Net.Kill(o.getScoreboardName(), "Amigo", "akm", false)}) net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking.send(o, k); }); p.setHealth(5); p.setItemSlot(net.minecraft.world.entity.EquipmentSlot.CHEST, new ItemStack(net.minecraft.world.item.Items.IRON_CHESTPLATE)); });
 		server(p -> { var z = EntityTypes.HUSK.create(p.level(), EntitySpawnReason.EVENT); z.snapTo(p.getX() + 4, p.getY(), p.getZ(), 0, 0); p.hurtServer(p.level(), p.level().damageSources().mobAttack(z), 1); });
@@ -179,6 +187,12 @@ public class GunTest implements FabricClientGameTest {
 		check("arrastrar cambia de casilla", ctx.computeOnClient(mc -> mc.player.getInventory().getItem(1).isEmpty() && mc.player.getInventory().getItem(2).getItem() instanceof GunItem), side);
 		server(p -> { p.getInventory().setItem(5, new ItemStack(Armas.ITEMS.get("ammo_12"), 7)); p.getInventory().setItem(6, new ItemStack(net.minecraft.world.item.Items.IRON_HELMET)); }); pause(10);
 		check("se ordena solo", ctx.computeOnClient(mc -> mc.player.getInventory().getItem(5).isEmpty() && mc.player.getItemBySlot(net.minecraft.world.entity.EquipmentSlot.HEAD).is(net.minecraft.world.item.Items.IRON_HELMET)), "municion a la mochila y casco puesto");
+		var iron = net.minecraft.world.item.Items.IRON_HELMET; var diamond = net.minecraft.world.item.Items.DIAMOND_HELMET; var leather = net.minecraft.world.item.Items.LEATHER_HELMET;
+		click("obj:iron_helmet"); pause(15); check("quitarse el casco: no vuelve solo", wears(net.minecraft.world.item.Items.AIR), "");
+		server(p -> p.getInventory().add(new ItemStack(diamond))); pause(12); check("el recogido se pone solo", wears(diamond), "");
+		server(p -> p.getInventory().add(new ItemStack(leather))); pause(12); check("uno peor no sustituye", wears(diamond), "");
+		click("obj:iron_helmet"); pause(12); check("clic cambia el casco", wears(iron), "");
+		drag("obj:diamond_helmet", "obj:iron_helmet"); pause(12); check("arrastrar cambia el casco", wears(diamond), "");
 		ctx.takeScreenshot("25_equipo");
 		in.pressKey(com.mojang.blaze3d.platform.InputConstants.KEY_B); pause(5);
 		check("B lo cierra", ctx.computeOnClient(mc -> mc.gui.screen() == null), "");

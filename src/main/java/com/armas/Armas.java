@@ -24,6 +24,10 @@ import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 
 public class Armas implements ModInitializer {
+	private static final java.util.List<net.minecraft.world.item.Item> ARMOR = java.util.List.of(net.minecraft.world.item.Items.LEATHER_HELMET, net.minecraft.world.item.Items.LEATHER_CHESTPLATE, net.minecraft.world.item.Items.IRON_HELMET, net.minecraft.world.item.Items.IRON_CHESTPLATE, net.minecraft.world.item.Items.DIAMOND_HELMET, net.minecraft.world.item.Items.DIAMOND_CHESTPLATE);
+	/** Nivel de casco o chaleco, de 1 a 3; 0 si no lo es. */
+	public static int armorLevel(net.minecraft.world.item.ItemStack s) { int i = s.isEmpty() ? -1 : ARMOR.indexOf(s.getItem()); return i < 0 ? 0 : i / 2 + 1; }
+
 	public static final String ID = "armas";
 	public static final Map<String, Item> ITEMS = new LinkedHashMap<>();
 	public static final List<GunItem> GUNS = new ArrayList<>();

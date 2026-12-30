@@ -80,6 +80,20 @@ public class RoyaleTest implements FabricClientGameTest {
 		pause(30);
 		check("zombies en el hospital", server(p -> game.zombies()) > 5, server(p -> game.zombies()));
 
+		// Escaleras: hueco para la cabeza en todos los tramos, y subida andando en el edificio más alto
+		var bad = server(p -> { var l = new ArrayList<String>(); for (var f : game.flights()) for (int k = -10; k <= 90; k++) {
+			double t = k * .05, edge = Math.min(3.99, t + .3), feet = edge < 0 ? 0 : (int) edge + (edge % 1 < .5 ? .5 : 1);
+			if (!p.level().noCollision(new net.minecraft.world.phys.AABB(f.getX() + .7, f.getY() + feet + .01, f.getZ() + t - .3, f.getX() + 1.3, f.getY() + feet + 1.8, f.getZ() + t + .3))) { l.add(f.toShortString() + " a " + t); break; } }
+			return l; });
+		check("se cabe por todas las escaleras", bad.isEmpty() && server(p -> game.flights().size()) > 40, server(p -> game.flights().size()) + " tramos, mal: " + bad);
+		var tall = server(p -> { var top = game.flights().stream().max(java.util.Comparator.comparingInt(f -> f.getY())).orElseThrow(); return game.flights().stream().filter(f -> f.getZ() == top.getZ() && Math.abs(f.getX() - top.getX()) <= 2).toList(); });
+		for (var f : tall) {
+			server(p -> { p.setHealth(20); p.teleportTo(f.getX() + 1, f.getY(), f.getZ() - .5); return 0; }); look(0, 10); pause(4);
+			ctx.getInput().holdKey(o -> o.keyUp); pause(26); ctx.getInput().releaseKey(o -> o.keyUp); pause(4);
+			check("sube andando el tramo a " + f.toShortString(), server(p -> Math.abs(p.getY() - f.getY() - 4)) < .1, server(p -> p.getY() - f.getY()));
+		}
+		ctx.takeScreenshot("42_azotea");
+
 		// Curarse manteniendo clic derecho
 		server(p -> { p.setGameMode(GameType.ADVENTURE); p.teleportTo(-30.5, 200, 60.5); p.level().setBlock(new net.minecraft.core.BlockPos(-31, 199, 60), net.minecraft.world.level.block.Blocks.STONE.defaultBlockState(), 3); p.setHealth(8); p.getInventory().clearContent(); p.getInventory().setItem(p.getInventory().getSelectedSlot(), new net.minecraft.world.item.ItemStack(Armas.ITEMS.get("venda"), 2)); return 0; });
 		look(0, -40); pause(14);

@@ -107,21 +107,27 @@ final class Island {
 				for (int h = 0; h < 3; h++) put(x, y + h, z, corner ? Blocks.STRIPPED_SPRUCE_LOG : window && h == 1 ? Blocks.AIR : wall);
 			}
 			if (f == 0) { int m = x0 + w / 2; fill(m, y, z0, m + 1, y + 2, z0, Blocks.AIR); fill(m, y, z1, m + 1, y + 2, z1, Blocks.AIR); }
-			if (f > 0) stairs(x0 + 1, y - 4, z0 + 2);
+			if (f > 0) stairs(x0, y - 4, z0 + 2, f - 1);
 			crate(x1 - 1, y, z1 - 1, tier);
 			if (w * d > 90 || rnd.nextInt(3) == 0) crate(x1 - 1, y, z0 + 1, tier);
 			put(x0 + w / 2, y + 3, z0 + d / 2, Blocks.SEA_LANTERN);
 		}
 		// Azotea con pretil, accesible
-		stairs(x0 + 1, g + 4 * (floors - 1), z0 + 2);
+		stairs(x0, g + 4 * (floors - 1), z0 + 2, floors - 1);
 		int top = g + 4 * floors;
 		for (int x = x0; x <= x1; x++) for (int z = z0; z <= z1; z++) if (x == x0 || x == x1 || z == z0 || z == z1) put(x, top, z, wall);
 	}
 
-	private void stairs(int x, int y, int z) {
+	/** Primer escalón de cada tramo, para comprobar que se puede subir por todos. */
+	final java.util.List<BlockPos> flights = new java.util.ArrayList<>();
+
+	/** Tramo de dos de ancho. Los de plantas seguidas van uno al lado del otro: si se apilan, el de arriba tapa la salida del de abajo. */
+	private void stairs(int x0, int y, int z, int f) {
+		int x = x0 + 1 + f % 2 * 2;
+		flights.add(new BlockPos(x, y, z));
 		for (int i = 0; i < 4; i++) for (int dx = 0; dx < 2; dx++) {
 			for (int h = y; h < y + i; h++) put(x + dx, h, z + i, Blocks.SPRUCE_PLANKS);
-			if (i > 0 && i < 3) put(x + dx, y + 3, z + i, Blocks.AIR);
+			if (i < 3) put(x + dx, y + 3, z + i, Blocks.AIR);
 			put(x + dx, y + i, z + i, Blocks.OAK_STAIRS.defaultBlockState().setValue(BlockStateProperties.HORIZONTAL_FACING, Direction.SOUTH));
 		}
 	}

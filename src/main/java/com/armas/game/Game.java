@@ -200,15 +200,26 @@ public abstract class Game {
 		for (ServerPlayer p : server.getPlayerList().getPlayers()) if (ServerPlayNetworking.canSend(p, Net.Kill.TYPE)) ServerPlayNetworking.send(p, msg);
 	}
 
-	/** Ordena solo: munición y accesorios a la mochila, y casco o chaleco puestos si no llevabas. La barra rápida queda para armas y curas. */
+	/** Cascos y chalecos que tenía cada uno en la última revisión: solo se pone solo lo recién cogido, no lo que alguien se quita. */
+	private static final Map<java.util.UUID, Map<net.minecraft.world.item.Item, Integer>> ARMOR = new java.util.HashMap<>();
+
+	/** Ordena solo: munición y accesorios a la mochila, y casco o chaleco puestos al cogerlos si mejoran el que llevas. La barra rápida queda para armas y curas. */
 	private static void tidy(ServerPlayer p) {
 		if (!p.inventoryMenu.getCarried().isEmpty()) return; // está moviendo algo
 		var inv = p.getInventory();
+		Map<net.minecraft.world.item.Item, Integer> have = new java.util.HashMap<>();
+		for (int i = 0; i < 36; i++) if (Armas.armorLevel(inv.getItem(i)) > 0) have.merge(inv.getItem(i).getItem(), inv.getItem(i).getCount(), Integer::sum);
+		for (var e : List.of(EquipmentSlot.HEAD, EquipmentSlot.CHEST)) if (Armas.armorLevel(p.getItemBySlot(e)) > 0) have.merge(p.getItemBySlot(e).getItem(), 1, Integer::sum);
+		var last = ARMOR.put(p.getUUID(), have);
+		Map<net.minecraft.world.item.Item, Integer> before = last == null ? Map.of() : last;
 		for (int i = 0; i < 36; i++) {
 			ItemStack s = inv.getItem(i);
 			if (s.isEmpty()) continue;
-			var slot = p.getEquipmentSlotForItem(s);
-			if ((slot == EquipmentSlot.HEAD || slot == EquipmentSlot.CHEST) && p.getItemBySlot(slot).isEmpty()) { p.setItemSlot(slot, s.copy()); inv.setItem(i, ItemStack.EMPTY); continue; }
+			if (Armas.armorLevel(s) > 0 && s.getCount() == 1 && have.get(s.getItem()) > before.getOrDefault(s.getItem(), 0)) { // recién cogido
+				var slot = p.getEquipmentSlotForItem(s);
+				ItemStack worn = p.getItemBySlot(slot);
+				if (worn.isEmpty() || Armas.armorLevel(worn) > 0 && Armas.armorLevel(s) > Armas.armorLevel(worn)) { ItemStack old = worn.copy(); p.setItemSlot(slot, s.copy()); inv.setItem(i, old); s = old; if (s.isEmpty()) continue; }
+			}
 			if (i >= 9 || s.getItem() instanceof GunItem || s.getItem() instanceof HealItem) continue;
 			for (int j = 9; j < 36 && !s.isEmpty(); j++) {
 				ItemStack t = inv.getItem(j);

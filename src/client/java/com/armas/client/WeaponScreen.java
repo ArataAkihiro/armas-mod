@@ -24,6 +24,7 @@ import net.minecraft.world.item.ItemStack;
 public class WeaponScreen extends UiScreen {
 	private static final int W = 408, H = 226, HEAD = 100, CHEST = 101;
 	private static final String[][] CLASSES = {{"ar", "Asalto"}, {"smg", "Subfusil"}, {"sg", "Escopeta"}, {"dmr", "Tirador"}, {"sr", "Precisión"}, {"lmg", "Ligera"}, {"pistol", "Pistola"}};
+	private static final int[][] PROTECTION = {{0, 1, 2, 3}, {0, 3, 6, 8}};
 	private static String mainGun = "", sideGun = "", cls = "ar";
 	private boolean choosing;
 	private int gunSlot = -1;
@@ -97,7 +98,10 @@ public class WeaponScreen extends UiScreen {
 		else if (s.getItem() instanceof HealItem) {
 			if (slot < 9) { minecraft.player.getInventory().setSelectedSlot(slot); onClose(); return; }
 			for (int i = 0; i < 9; i++) if (stack(i).isEmpty()) { move(slot, i); return; }
-		} else if (armor(s)) send(slot, 0, ContainerInput.QUICK_MOVE);
+		} else if (armor(s)) {
+			int worn = minecraft.player.getEquipmentSlotForItem(s) == EquipmentSlot.HEAD ? HEAD : CHEST;
+			if (slot == worn || stack(worn).isEmpty()) send(slot, 0, ContainerInput.QUICK_MOVE); else move(slot, worn);
+		}
 	}
 	private boolean armor(ItemStack s) { var e = minecraft.player.getEquipmentSlotForItem(s); return !s.isEmpty() && (e == EquipmentSlot.HEAD || e == EquipmentSlot.CHEST); }
 
@@ -132,6 +136,8 @@ public class WeaponScreen extends UiScreen {
 		Ui.tile(g, x, y, w, h, hover, false);
 		if (s.isEmpty() || moving) return;
 		Ui.icon(g, s, x + (w - 16 * scale) / 2, y + (h - 16 * scale) / 2, scale);
+		int level = Armas.armorLevel(s);
+		if (level > 0) { g.fill(x + 1, y + h - 2, x + w - 1, y + h - 1, Ui.LEVEL[level]); Ui.text(g, "" + level, x + 3, y + 2, .75f, Ui.LEVEL[level], 0); }
 		if (s.getCount() > 1) Ui.text(g, "" + s.getCount(), x + w - 2, y + h - 8, .8f, Ui.WHITE, 2);
 	}
 
@@ -224,7 +230,7 @@ public class WeaponScreen extends UiScreen {
 			case "silencer" -> "Casi no se te oye disparar, pero el arma pierde algo de alcance."; case "compensator" -> "Reduce mucho el retroceso."; case "flashhider" -> "Reduce un poco el retroceso.";
 			case "vertical" -> "Reduce el retroceso vertical."; case "angled" -> "Apuntas más rápido y el arma se desvía menos."; case "extmag" -> "Un tercio más de balas. Recarga algo más lenta."; case "quickmag" -> "Recarga un 30% más rápida."; case "tacstock" -> "Más estable al disparar.";
 			case "venda" -> "Cura 25 de vida en 2,5 segundos. Llévala en la mano y mantén clic derecho."; case "botiquin" -> "Cura toda la vida en 6 segundos. Llévalo en la mano y mantén clic derecho.";
-			default -> armor(s) ? "Reduce el daño que recibes. Clic para ponértelo." : "";
+			default -> armor(s) ? "Armadura +" + PROTECTION[minecraft.player.getEquipmentSlotForItem(s) == EquipmentSlot.HEAD ? 0 : 1][Armas.armorLevel(s)] * 5 + "%. Clic para ponértelo, cambiarlo o quitártelo." : "";
 		};
 	}
 

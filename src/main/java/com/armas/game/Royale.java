@@ -61,6 +61,7 @@ public final class Royale extends Game {
 	public int phase() { return phase; }
 	public boolean closing() { return closing; }
 	public Set<BlockPos> crates() { return crates.keySet(); }
+	public List<BlockPos> flights() { return map.flights; }
 	public List<BlockPos> drops() { return drops; }
 	public int zombies() { return (int) husks.stream().filter(h -> h.isAlive()).count(); }
 	public void skip() { timer = 1; }

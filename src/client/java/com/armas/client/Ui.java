@@ -46,7 +46,12 @@ final class Ui {
 		bar(g, "CADENCIA", 60 / s.interval() / 1100f, x, y + 7, w);
 		bar(g, "CONTROL", 1 - item.recoil(gun) / 3.2f, x, y + 14, w);
 	}
-	static String name(ItemStack s) { return s.getHoverName().getString(); }
+	static final int[] LEVEL = {GRAY, 0xFFC9CED6, BLUE, GOLD};
+	static String name(ItemStack s) {
+		int level = Armas.armorLevel(s);
+		if (level == 0) return s.getHoverName().getString();
+		return (Minecraft.getInstance().player.getEquipmentSlotForItem(s) == net.minecraft.world.entity.EquipmentSlot.HEAD ? "Casco" : "Chaleco") + " nivel " + level;
+	}
 	static String fit(String s, int w) { return font().width(s) <= w ? s : font().plainSubstrByWidth(s, w - 6) + "…"; }
 
 	/** Imagen a pantalla completa, recortada para no deformarse y con un movimiento muy lento. */
