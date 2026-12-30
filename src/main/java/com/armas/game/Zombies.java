@@ -50,16 +50,7 @@ public final class Zombies extends Game {
 	Zombies(MinecraftServer server) {
 		super(server, "zombies");
 		time(18000);
-		map = map("zombies", () -> {
-			Complex c = new Complex(level, rnd);
-			c.stations.forEach((pos, s) -> {
-				if (!s.kind().equals("arma") || !pos.equals(s.pos())) return;
-				ItemFrame f = new ItemFrame(level, pos, c.gunSide());
-				f.setItem(Armas.loaded((GunItem) Armas.ITEMS.get(s.arg())), false);
-				level.addFreshEntity(f);
-			});
-			return c;
-		});
+		map = map("zombies", () -> new Complex(level, rnd));
 		reset();
 	}
 
@@ -70,10 +61,65 @@ public final class Zombies extends Game {
 	public Set<String> openCells() { return open; }
 	public void addPoints(ServerPlayer p, int n) { points.merge(p.getUUID(), n, Integer::sum); board(); }
 
+	private final List<ItemFrame> frames = new ArrayList<>();
+	private void clearFrames() {
+		frames.forEach(f -> f.discard()); frames.clear();
+		List<ItemFrame> old = new ArrayList<>();
+		level.getAllEntities().forEach(e -> { if (e instanceof ItemFrame f) old.add(f); });
+		old.forEach(f -> f.discard());
+	}
+	@Override void stop() { clearFrames(); }
+
+	public Vec3 start() { return map.start.center(); }
+	/** Puesto más cercano al inicio de ese tipo: posición y dirección a la que mira. */
+	public double[] find(String kind, String arg) {
+		return map.stations.values().stream().filter(s -> s.kind().equals(kind) && (arg.isEmpty() || s.arg().equals(arg))).min(java.util.Comparator.comparingDouble(s -> s.pos().distToCenterSqr(start())))
+			.map(s -> new double[] {s.pos().getX() + .5, s.pos().getY(), s.pos().getZ() + .5, s.side().getStepX(), s.side().getStepZ()}).orElseThrow();
+	}
+	/** Una puerta de la sala inicial: centro y sentido hacia dentro. */
+	public double[] startDoor() {
+		String id = map.start.id;
+		String key = map.doors.keySet().stream().filter(k -> List.of(k.split("\\|")).contains(id)).sorted().findFirst().orElseThrow();
+		var l = map.doors.get(key); BlockPos c = l.get(4);
+		boolean alongZ = l.getFirst().getX() == l.getLast().getX();
+		int in = key.startsWith(id + "|") ? -1 : 1;
+		return new double[] {c.getX() + .5, Complex.Y, c.getZ() + .5, alongZ ? in : 0, alongZ ? 0 : in};
+	}
+	/** Abre todo, para recorrer el mapa entero. */
+	public void openAll() { for (String k : map.doors.keySet()) if (opened.add(k)) { map.open(k); for (String c : k.split("\\|")) open.add(c); } }
+	public Map<String, Vec3> roomViews() { Map<String, Vec3> m = new java.util.TreeMap<>(); map.rooms.values().forEach(q -> { if (q != map.start) m.putIfAbsent(q.theme, q.graves.stream().max(java.util.Comparator.comparingDouble(v -> v.distanceToSqr(start()))).orElseThrow()); }); return m; }
+	public void reroll() { reset(); }
+	public String layout() { return map.rooms.size() + " salas, " + map.doors.size() + " puertas: " + map.rooms.values().stream().map(q -> q.theme + "@" + Math.round(q.center().x) + "," + Math.round(q.center().z)).sorted().toList(); }
+	public List<Vec3> centers() { return map.rooms.values().stream().flatMap(q -> java.util.stream.Stream.concat(q.graves.stream(), q.keys.stream())).toList(); }
+
+	@Override com.armas.Net.MapImage drawMap() { return MapDraw.draw(level, "Complejo 9", -Complex.R, -Complex.R, 2 * Complex.R + 1, 2 * Complex.R + 1, Complex.Y + 1, true); }
+	@Override List<ServerPlayer> mates(ServerPlayer p) { return server.getPlayerList().getPlayers(); }
+	@Override List<com.armas.Net.Mark> marks(ServerPlayer p) {
+		List<com.armas.Net.Mark> out = new ArrayList<>();
+		for (String id : open) { var q = map.rooms.get(id); out.add(new com.armas.Net.Mark(com.armas.Net.PLACE, (float) q.center().x, (float) q.center().z, q.label())); }
+		Set<Station> seen = new HashSet<>();
+		map.stations.values().forEach(s -> {
+			if (!seen.add(s) || s.kind().equals("barricada")) return;
+			boolean door = s.kind().equals("puerta");
+			if (door ? opened.contains(s.arg()) || java.util.Arrays.stream(s.arg().split("\\|")).noneMatch(open::contains) : open.stream().noneMatch(id -> map.rooms.get(id).in(s.pos().getX(), s.pos().getZ()))) return;
+			out.add(new com.armas.Net.Mark(door ? com.armas.Net.DOOR : com.armas.Net.SHOP, s.pos().getX() + .5f, s.pos().getZ() + .5f, door ? "" + s.cost() : label(p, s).replace("Ventaja: ", "").replace(" para tu arma", "").replace(": arma al azar", "")));
+		});
+		if (toSpawn == 0 && alive.size() <= 4) alive.forEach(z -> out.add(new com.armas.Net.Mark(com.armas.Net.ENEMY, (float) z.getX(), (float) z.getZ(), "")));
+		return out;
+	}
+
 	private void reset() {
 		alive.forEach(z -> z.discard()); alive.clear();
-		map.resetDoors();
-		open.clear(); opened.clear(); open.add("2,2");
+		clearFrames();
+		map.generate(); // cada partida, un complejo distinto
+		map.stations.forEach((pos, s) -> {
+			if (!s.kind().equals("arma") || !pos.equals(s.pos())) return;
+			ItemFrame f = new ItemFrame(level, pos, s.side());
+			f.setItem(Armas.loaded((GunItem) Armas.ITEMS.get(s.arg())), false);
+			level.addFreshEntity(f); frames.add(f);
+		});
+		redraw();
+		open.clear(); opened.clear(); open.add(map.start.id);
 		perks.clear(); down.clear();
 		round = 0; toSpawn = 0; restartAt = -1; bossPending = false;
 		nextRoundAt = server.getTickCount() + 200;
@@ -96,27 +142,19 @@ public final class Zombies extends Game {
 		boolean out = down.contains(p.getUUID());
 		p.setGameMode(out ? GameType.SPECTATOR : GameType.ADVENTURE);
 		var mates = fighting();
-		Vec3 at = out && !mates.isEmpty() ? mates.getFirst().position().add(0, 1, 0) : new Vec3(rnd.nextInt(4) - 1.5, Complex.Y, rnd.nextInt(4) - 1.5);
+		Vec3 at = out && !mates.isEmpty() ? mates.getFirst().position().add(0, 1, 0) : start().add(rnd.nextInt(4) - 1.5, 0, rnd.nextInt(4) - 1.5);
 		put(p, at.x, at.y, at.z);
 		applyPerks(p);
 		p.setHealth(p.getMaxHealth());
-		if (!out && guns(p) == 0) { give(p, "p1911"); p.getInventory().setSelectedSlot(0); }
+		if (!out && guns(p) == 0) give(p, "p1911");
 	}
 
 	private List<ServerPlayer> fighting() { return server.getPlayerList().getPlayers().stream().filter(p -> p.isAlive() && !p.isSpectator() && !down.contains(p.getUUID())).toList(); }
 
 	private int guns(ServerPlayer p) { int n = 0; for (int i = 0; i < 9; i++) if (p.getInventory().getItem(i).getItem() instanceof GunItem) n++; return n; }
 
-	/** Máximo dos armas: la tercera sustituye a la que llevas en la mano. */
-	private void give(ServerPlayer p, String id) {
-		ItemStack s = gun(id, 0);
-		int slot = p.getInventory().getSelectedSlot();
-		if (guns(p) < 2) for (slot = 0; p.getInventory().getItem(slot).getItem() instanceof GunItem; slot++) {}
-		p.getInventory().setItem(slot, s);
-		p.getInventory().setSelectedSlot(slot);
-		p.connection.send(new net.minecraft.network.protocol.game.ClientboundSetHeldSlotPacket(slot));
-		ammo(p, s);
-	}
+	/** Dos principales y una pistola: si no queda sitio, sustituye a la que llevas en la mano. */
+	private void give(ServerPlayer p, String id) { ItemStack s = gun(id, 0); com.armas.Inv.give(p, s); ammo(p, s); }
 
 	private void ammo(ServerPlayer p, ItemStack stack) {
 		GunItem gun = (GunItem) stack.getItem();
@@ -206,13 +244,13 @@ public final class Zombies extends Game {
 
 	private Vec3 spawnPoint(List<ServerPlayer> players) {
 		List<Vec3> all = new ArrayList<>(), good = new ArrayList<>();
-		for (String c : open) for (Vec3 v : Complex.graves(c)) {
+		for (String c : open) for (Vec3 v : map.graves(c)) {
 			double d = players.stream().mapToDouble(p -> p.position().distanceTo(v)).min().orElse(99);
 			if (d > 5) all.add(v);
 			if (d > 9 && d < 38) good.add(v);
 		}
 		var from = good.isEmpty() ? all : good;
-		return from.isEmpty() ? new Vec3(.5, Complex.Y, .5) : from.get(rnd.nextInt(from.size()));
+		return from.isEmpty() ? start() : from.get(rnd.nextInt(from.size()));
 	}
 
 	private void spawnZombie(List<ServerPlayer> players) {
@@ -277,7 +315,7 @@ public final class Zombies extends Game {
 			}
 			if (best != null && now - lastUse.getOrDefault(p.getUUID(), -99) > 30) p.sendOverlayMessage(Component.literal("Clic derecho: " + label(p, best) + (cost(p, best) > 0 ? "  [" + cost(p, best) + "]" : "")));
 		}
-		for (ServerPlayer p : players) if (p.getY() < Complex.Y - 6) p.teleportTo(.5, Complex.Y, .5);
+		for (ServerPlayer p : players) if (p.getY() < Complex.Y - 6) p.teleportTo(start().x, Complex.Y, start().z);
 	}
 
 	private void board() {

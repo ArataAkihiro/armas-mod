@@ -31,6 +31,7 @@ public final class Lobby extends Game {
 	Lobby(MinecraftServer server) {
 		super(server, "lobby");
 		map("lobby", () -> { build(); return this; });
+		drawMap();
 		for (int i = 0; i < 9; i++) targets.add(null);
 	}
 
@@ -68,7 +69,7 @@ public final class Lobby extends Game {
 	// Para las pruebas
 	public List<Husk> targets() { return targets; }
 
-	@Override void join(ServerPlayer p) { spawn(p); title(p, "Lobby", host(p) ? "Pulsa M para elegir modo" : "El anfitrión elige el modo"); }
+	@Override void join(ServerPlayer p) { spawn(p); title(p, "Lobby", host(p) ? "Pulsa N para elegir modo" : "El anfitrión elige el modo"); }
 	@Override void leave(ServerPlayer p) {}
 	@Override void death(LivingEntity victim, ServerPlayer killer) {}
 	@Override boolean showNames() { return true; }
@@ -88,15 +89,18 @@ public final class Lobby extends Game {
 		String[] ids = {c.main().isEmpty() ? "m416" : c.main(), c.side().isEmpty() ? "p1911" : c.side()};
 		for (int i = 0; i < 2; i++) {
 			GunItem g = (GunItem) Armas.ITEMS.get(ids[i]);
-			inv.setItem(i, Armas.loaded(g));
+			inv.setItem(i * 2, Armas.loaded(g));
 			inv.setItem(9 + i, new ItemStack(Armas.ITEMS.get("ammo_" + g.stats.ammo()), 99));
 		}
 		int slot = 11;
 		for (Item a : Armas.ITEMS.values()) if (a instanceof AttachmentItem) inv.setItem(slot++, new ItemStack(a)); // aquí se prueba todo
-		inv.setSelectedSlot(0);
+		com.armas.Inv.select(p, 0);
 	}
 
 	@Override void chosen(ServerPlayer p) { equip(p); }
+
+	@Override Net.MapImage drawMap() { return map("plano-lobby", () -> MapDraw.draw(level, "Campo de tiro", -X - 2, END - 2, 2 * X + 5, BACK - END + 5, Y + 1, true)); }
+	@Override List<ServerPlayer> mates(ServerPlayer p) { return server.getPlayerList().getPlayers(); }
 
 	@Override void tick() {
 		int now = server.getTickCount();

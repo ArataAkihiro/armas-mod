@@ -121,9 +121,10 @@ public class GunTest implements FabricClientGameTest {
 		check("arrastrar " + from + " -> " + to, a != null && (to == null || b != null), "");
 		if (a == null || to != null && b == null) return;
 		var in = ctx.getInput();
-		in.setCursorPos((a.x() + a.w() / 2.0) * k, (a.y() + a.h() / 2.0) * k); pause(3);
+		double ax = a.x() + (a.w() > 100 ? 25 : a.w() / 2.0); // en la tarjeta, sobre el dibujo del arma
+		in.setCursorPos(ax * k, (a.y() + a.h() / 2.0) * k); pause(3);
 		in.holdMouse(com.mojang.blaze3d.platform.InputConstants.MOUSE_BUTTON_LEFT); pause(2);
-		for (int i = 1; i <= 4; i++) { double x = b == null ? 2 : b.x() + (b.w() > 100 ? 30 : b.w() / 2.0), y = b == null ? 120 : b.y() + b.h() / 2.0; in.setCursorPos((a.x() + a.w() / 2.0 + (x - a.x() - a.w() / 2.0) * i / 4) * k, (a.y() + a.h() / 2.0 + (y - a.y() - a.h() / 2.0) * i / 4) * k); pause(2); }
+		for (int i = 1; i <= 4; i++) { double x = b == null ? 2 : b.x() + (b.w() > 100 ? 30 : b.w() / 2.0), y = b == null ? 120 : b.y() + b.h() / 2.0; in.setCursorPos((ax + (x - ax) * i / 4) * k, (a.y() + a.h() / 2.0 + (y - a.y() - a.h() / 2.0) * i / 4) * k); pause(2); }
 		in.releaseMouse(com.mojang.blaze3d.platform.InputConstants.MOUSE_BUTTON_LEFT); pause(8);
 	}
 	private String held(String slot) { return ctx.computeOnClient(mc -> GunItem.attachment(mc.player.getMainHandItem(), slot.charAt(0))); }
@@ -158,6 +159,10 @@ public class GunTest implements FabricClientGameTest {
 		in.holdKey(o -> o.keyPlayerList); pause(4); ctx.takeScreenshot("27_tab"); in.releaseKey(o -> o.keyPlayerList);
 		ctx.setScreen(() -> new net.minecraft.client.gui.screens.PauseScreen(true)); pause(6); ctx.takeScreenshot("28_pausa");
 		check("pausa propia", ctx.computeOnClient(m -> m.gui.screen() instanceof com.armas.client.PauseMenu), ""); ctx.setScreen(() -> null); pause(3);
+		in.pressKey(com.mojang.blaze3d.platform.InputConstants.KEY_M); pause(6); ctx.takeScreenshot("29_mapa");
+		check("M abre el mapa", ctx.computeOnClient(m -> m.gui.screen() instanceof com.armas.client.MapScreen && com.armas.client.MapView.drawn() > .7), ctx.computeOnClient(m -> com.armas.client.MapView.name() + " " + com.armas.client.MapView.drawn())); 
+		in.setCursorPos(400, 300); pause(2); in.pressMouse(com.mojang.blaze3d.platform.InputConstants.MOUSE_BUTTON_LEFT); pause(8);
+		check("clic deja una marca", ctx.computeOnClient(m -> com.armas.client.MapView.marks().stream().anyMatch(k -> k.kind() == com.armas.Net.PING)), ""); ctx.setScreen(() -> null); pause(3);
 		in.pressKey(o -> o.keyInventory); pause(6);
 		check("E abre el inventario propio", ctx.computeOnClient(m -> m.gui.screen() instanceof com.armas.client.WeaponScreen), ""); ctx.setScreen(() -> null); pause(3);
 		server(p -> { p.setHealth(20); p.getInventory().clearContent(); p.setItemSlot(net.minecraft.world.entity.EquipmentSlot.CHEST, ItemStack.EMPTY); });
@@ -182,17 +187,24 @@ public class GunTest implements FabricClientGameTest {
 		check("arrastrar un accesorio al arma lo pone", held("M").equals("silencer"), held("M"));
 		drag("obj:reddot", null);
 		check("arrastrar fuera lo suelta", ctx.computeOnClient(mc -> !mc.player.getInventory().contains(new ItemStack(Armas.ITEMS.get("reddot")))), "");
-		String side = ctx.computeOnClient(mc -> mc.player.getInventory().getItem(1).toString());
-		drag("rapido:" + side.substring(side.indexOf(':') + 1), "rapido:vacio");
-		check("arrastrar cambia de casilla", ctx.computeOnClient(mc -> mc.player.getInventory().getItem(1).isEmpty() && mc.player.getInventory().getItem(2).getItem() instanceof GunItem), side);
+		server(p -> p.getInventory().add(Armas.loaded((GunItem) Armas.ITEMS.get("akm")))); pause(6);
+		check("segunda principal a su casilla", ctx.computeOnClient(mc -> mc.player.getInventory().getItem(1).is(Armas.ITEMS.get("akm")) && ((GunItem) mc.player.getInventory().getItem(2).getItem()).stats.cls().equals("pistol")), "");
+		drag("tarjeta:m416", "tarjeta:akm");
+		check("arrastrar intercambia las principales", ctx.computeOnClient(mc -> mc.player.getInventory().getItem(0).is(Armas.ITEMS.get("akm")) && mc.player.getInventory().getItem(1).is(Armas.ITEMS.get("m416"))), "");
+		server(p -> { var e = new net.minecraft.world.entity.item.ItemEntity(p.level(), p.getX() + 1, p.getY(), p.getZ(), Armas.loaded((GunItem) Armas.ITEMS.get("awm"))); p.level().addFreshEntity(e); }); pause(25);
+		check("tercera principal no se coge sola", ctx.computeOnClient(mc -> !mc.player.getInventory().contains(new ItemStack(Armas.ITEMS.get("awm")))  && mc.player.getInventory().getItem(0).is(Armas.ITEMS.get("akm"))), "");
+		click("suelo:awm"); pause(8);
+		check("clic en el suelo la cambia por la de la mano", ctx.computeOnClient(mc -> { int n = 0; for (int q = 0; q < 2; q++) { if (mc.player.getInventory().getItem(q).is(Armas.ITEMS.get("awm"))) n++; } return n == 1; }), ctx.computeOnClient(mc -> mc.player.getInventory().getItem(0) + " " + mc.player.getInventory().getItem(1)));
 		server(p -> { p.getInventory().setItem(5, new ItemStack(Armas.ITEMS.get("ammo_12"), 7)); p.getInventory().setItem(6, new ItemStack(net.minecraft.world.item.Items.IRON_HELMET)); }); pause(10);
 		check("se ordena solo", ctx.computeOnClient(mc -> mc.player.getInventory().getItem(5).isEmpty() && mc.player.getItemBySlot(net.minecraft.world.entity.EquipmentSlot.HEAD).is(net.minecraft.world.item.Items.IRON_HELMET)), "municion a la mochila y casco puesto");
 		var iron = net.minecraft.world.item.Items.IRON_HELMET; var diamond = net.minecraft.world.item.Items.DIAMOND_HELMET; var leather = net.minecraft.world.item.Items.LEATHER_HELMET;
-		click("obj:iron_helmet"); pause(15); check("quitarse el casco: no vuelve solo", wears(net.minecraft.world.item.Items.AIR), "");
-		server(p -> p.getInventory().add(new ItemStack(diamond))); pause(12); check("el recogido se pone solo", wears(diamond), "");
-		server(p -> p.getInventory().add(new ItemStack(leather))); pause(12); check("uno peor no sustituye", wears(diamond), "");
-		click("obj:iron_helmet"); pause(12); check("clic cambia el casco", wears(iron), "");
-		drag("obj:diamond_helmet", "obj:iron_helmet"); pause(12); check("arrastrar cambia el casco", wears(diamond), "");
+		click("zona:casco"); pause(25); check("quitarse el casco: no vuelve solo", wears(net.minecraft.world.item.Items.AIR), "");
+		server(p -> p.getInventory().add(new ItemStack(iron))); pause(6); check("se pone solo", wears(iron), "");
+		server(p -> p.getInventory().add(new ItemStack(diamond))); pause(25); check("uno mejor lo sustituye", wears(diamond), "");
+		server(p -> p.getInventory().add(new ItemStack(leather))); pause(25); check("uno peor no", wears(diamond), "");
+		check("nada de proteccion en la mochila", ctx.computeOnClient(mc -> { for (int q = 0; q < 36; q++) if (Armas.armorLevel(mc.player.getInventory().getItem(q)) > 0) return false; return true; }), "");
+		click("suelo:leather_helmet"); pause(8); check("a mano se puede poner cualquiera", wears(leather), "");
+		click("suelo:diamond_helmet"); pause(8); check("y volver a cambiarlo", wears(diamond), "");
 		ctx.takeScreenshot("25_equipo");
 		in.pressKey(com.mojang.blaze3d.platform.InputConstants.KEY_B); pause(5);
 		check("B lo cierra", ctx.computeOnClient(mc -> mc.gui.screen() == null), "");
@@ -208,7 +220,7 @@ public class GunTest implements FabricClientGameTest {
 		if ("fotos".equals(System.getProperty("armas.modo"))) { PhotoTest.run(context); return; }
 		if ("lobby".equals(System.getProperty("armas.modo"))) { new LobbyTest().runTest(context); return; }
 		if ("royale".equals(System.getProperty("armas.modo"))) { new RoyaleTest().runTest(context); return; }
-		if ("zombies".equals(System.getProperty("armas.modo"))) { new ZombiesTest().runTest(context); return; }
+		if (java.util.List.of("zombies","mapas").contains(System.getProperty("armas.modo",""))) { new ZombiesTest().runTest(context); return; }
 		ctx = context;
 		mc = ctx.computeOnClient(m -> m);
 		ctx.runOnClient(mc -> { mc.options.getSoundSourceOptionInstance(net.minecraft.sounds.SoundSource.MASTER).set(0.0); if (Boolean.getBoolean("armas.frente")) org.lwjgl.sdl.SDLVideo.SDL_RaiseWindow(mc.getWindow().handle()); });

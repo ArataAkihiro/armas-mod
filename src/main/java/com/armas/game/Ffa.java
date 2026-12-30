@@ -2,6 +2,7 @@ package com.armas.game;
 
 import com.armas.Armas;
 import com.armas.GunItem;
+import com.armas.Inv;
 import com.armas.Net;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -42,6 +43,7 @@ public final class Ffa extends Game {
 		super(server, "ffa");
 		this.race = race;
 		this.arena = map("ffa", () -> Arena.build(level, rnd));
+		drawMap(); // con el terreno recién hecho aún en memoria
 		for (int i = 0; i < 4000 && spots.size() < 45; i++) {
 			Vec3 c = arena.spawns.get(rnd.nextInt(arena.spawns.size()));
 			if (spots.stream().allMatch(s -> s.distanceToSqr(c) > 81)) spots.add(c);
@@ -132,9 +134,9 @@ public final class Ffa extends Game {
 			List<GunItem> side = Armas.GUNS.stream().filter(g -> g.stats.cls().equals("pistol")).toList();
 			Net.Loadout c = loadout(p);
 			give(p, 0, c.main().isEmpty() ? main.get(rnd.nextInt(main.size())).stats.id() : c.main());
-			give(p, 1, c.side().isEmpty() ? side.get(rnd.nextInt(side.size())).stats.id() : c.side());
+			give(p, 2, c.side().isEmpty() ? side.get(rnd.nextInt(side.size())).stats.id() : c.side());
 		}
-		p.getInventory().setSelectedSlot(0);
+		if (!race) Inv.select(p, 0);
 	}
 
 	private void give(ServerPlayer p, int slot, String id) {
@@ -146,10 +148,12 @@ public final class Ffa extends Game {
 			if (g.stats.slots().indexOf('S') >= 0) GunItem.setAttachment(s, 'S', switch (g.stats.cls()) { case "sr" -> "x4"; case "dmr" -> "x2"; default -> "reddot"; });
 		}
 		GunItem gun = (GunItem) s.getItem();
-		p.getInventory().setItem(slot, s);
+		Inv.give(p, s);
 		p.getInventory().setItem(9 + slot, new ItemStack(Armas.ITEMS.get("ammo_" + gun.stats.ammo()), 99));
 		p.getInventory().setItem(18 + slot, new ItemStack(Armas.ITEMS.get("ammo_" + gun.stats.ammo()), 99));
 	}
+
+	@Override Net.MapImage drawMap() { return map("plano-ffa", () -> MapDraw.draw(level, "Zona de pruebas", -Arena.X - 8, -Arena.Z - 8, 2 * Arena.X + 17, 2 * Arena.Z + 17, Arena.Y + 26, false)); }
 
 	@Override void death(LivingEntity victim, ServerPlayer killer) {
 		if (victim instanceof ServerPlayer) avoid(victim.position());

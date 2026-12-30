@@ -68,7 +68,41 @@ public final class Net {
 		@Override public Type<Hurt> type() { return TYPE; }
 	}
 
+	/** Coger un objeto del suelo a mano. */
+	public record Take(int id) implements CustomPacketPayload {
+		public static final Type<Take> TYPE = new Type<>(Armas.id("take"));
+		public static final StreamCodec<ByteBuf, Take> CODEC = StreamCodec.composite(ByteBufCodecs.VAR_INT, Take::id, Take::new);
+		@Override public Type<Take> type() { return TYPE; }
+	}
+
+	/** Marca en el mapa; si ya hay una muy cerca, la quita. */
+	public record Ping(float x, float z) implements CustomPacketPayload {
+		public static final Type<Ping> TYPE = new Type<>(Armas.id("ping"));
+		public static final StreamCodec<ByteBuf, Ping> CODEC = StreamCodec.composite(ByteBufCodecs.FLOAT, Ping::x, ByteBufCodecs.FLOAT, Ping::z, Ping::new);
+		@Override public Type<Ping> type() { return TYPE; }
+	}
+
+	/** Plano del mapa, visto desde arriba. */
+	public record MapImage(String name, int x, int z, int w, int h, byte[] pixels) implements CustomPacketPayload {
+		public static final Type<MapImage> TYPE = new Type<>(Armas.id("mapimage"));
+		public static final StreamCodec<ByteBuf, MapImage> CODEC = StreamCodec.composite(ByteBufCodecs.STRING_UTF8, MapImage::name, ByteBufCodecs.VAR_INT, MapImage::x, ByteBufCodecs.VAR_INT, MapImage::z, ByteBufCodecs.VAR_INT, MapImage::w, ByteBufCodecs.VAR_INT, MapImage::h, ByteBufCodecs.byteArray(400000), MapImage::pixels, MapImage::new);
+		@Override public Type<MapImage> type() { return TYPE; }
+	}
+
+	public static final int MATE = 0, ENEMY = 1, SHOP = 2, DOOR = 3, DROP = 4, PLACE = 5, PING = 6, ZONE = 7;
+	/** Punto del mapa. En ZONE, label es el lado de la próxima zona. */
+	public record Mark(int kind, float x, float z, String label) { static final StreamCodec<ByteBuf, Mark> CODEC = StreamCodec.composite(ByteBufCodecs.VAR_INT, Mark::kind, ByteBufCodecs.FLOAT, Mark::x, ByteBufCodecs.FLOAT, Mark::z, ByteBufCodecs.STRING_UTF8, Mark::label, Mark::new); }
+	public record Marks(List<Mark> list) implements CustomPacketPayload {
+		public static final Type<Marks> TYPE = new Type<>(Armas.id("marks"));
+		public static final StreamCodec<ByteBuf, Marks> CODEC = StreamCodec.composite(Mark.CODEC.apply(ByteBufCodecs.list(200)), Marks::list, Marks::new);
+		@Override public Type<Marks> type() { return TYPE; }
+	}
+
 	static void register() {
+		PayloadTypeRegistry.serverboundPlay().register(Take.TYPE, Take.CODEC);
+		PayloadTypeRegistry.serverboundPlay().register(Ping.TYPE, Ping.CODEC);
+		PayloadTypeRegistry.clientboundPlay().register(MapImage.TYPE, MapImage.CODEC);
+		PayloadTypeRegistry.clientboundPlay().register(Marks.TYPE, Marks.CODEC);
 		PayloadTypeRegistry.clientboundPlay().register(Kill.TYPE, Kill.CODEC);
 		PayloadTypeRegistry.clientboundPlay().register(Hurt.TYPE, Hurt.CODEC);
 		PayloadTypeRegistry.serverboundPlay().register(Mode.TYPE, Mode.CODEC);

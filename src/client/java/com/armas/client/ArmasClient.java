@@ -23,6 +23,7 @@ public class ArmasClient implements ClientModInitializer {
 	public void onInitializeClient() {
 		GunClient.init();
 		ClientTickEvents.END_CLIENT_TICK.register(mc -> { GunClient.tick(mc); openToFriends(mc); });
+		ClientTickEvents.START_CLIENT_TICK.register(GunClient::before);
 		ClientPreAttackCallback.EVENT.register((mc, player, clicks) -> {
 			if (GunClient.gun().isEmpty()) return false;
 			if (clicks > 0) GunClient.clicked = true;
@@ -30,7 +31,9 @@ public class ArmasClient implements ClientModInitializer {
 		});
 		ClientPlayNetworking.registerGlobalReceiver(Net.Hit.TYPE, (msg, ctx) -> GunClient.hit(msg.kind()));
 		ClientPlayNetworking.registerGlobalReceiver(Net.Board.TYPE, (msg, ctx) -> GunClient.board = msg);
-		ClientPlayConnectionEvents.DISCONNECT.register((h, mc) -> { GunClient.board = new Net.Board("", List.of()); GunHud.clear(); });
+		ClientPlayConnectionEvents.DISCONNECT.register((h, mc) -> { GunClient.board = new Net.Board("", List.of()); GunHud.clear(); MapView.clear(); });
+		ClientPlayNetworking.registerGlobalReceiver(Net.MapImage.TYPE, (msg, ctx) -> MapView.set(msg));
+		ClientPlayNetworking.registerGlobalReceiver(Net.Marks.TYPE, (msg, ctx) -> MapView.marks = msg.list());
 		ClientPlayNetworking.registerGlobalReceiver(Net.Kill.TYPE, (msg, ctx) -> GunHud.kill(msg));
 		ClientPlayNetworking.registerGlobalReceiver(Net.Hurt.TYPE, (msg, ctx) -> GunHud.hurt(msg));
 		for (var id : List.of(VanillaHudElements.CROSSHAIR, VanillaHudElements.HEALTH_BAR, VanillaHudElements.ARMOR_BAR, VanillaHudElements.FOOD_BAR, VanillaHudElements.INFO_BAR,

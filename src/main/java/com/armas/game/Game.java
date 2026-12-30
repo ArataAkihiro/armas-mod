@@ -2,7 +2,7 @@ package com.armas.game;
 
 import com.armas.Armas;
 import com.armas.GunItem;
-import com.armas.HealItem;
+import com.armas.Inv;
 import com.armas.Net;
 import com.armas.Combat;
 import java.util.ArrayList;
@@ -171,7 +171,7 @@ public abstract class Game {
 		ServerLifecycleEvents.SERVER_STOPPED.register(s -> { current = null; next = null; MAPS.clear(); LOADOUTS.clear(); });
 		ServerTickEvents.END_SERVER_TICK.register(s -> { if (current != null) { if (next != null) applyChange(s); current.upkeep(); current.tick(); } });
 		ServerPlayConnectionEvents.JOIN.register((h, sender, s) -> { if (current != null) { current.hideName(h.player); current.join(h.player); } });
-		ServerPlayConnectionEvents.DISCONNECT.register((h, s) -> { if (current != null) current.leave(h.player); });
+		ServerPlayConnectionEvents.DISCONNECT.register((h, s) -> { if (current != null) { current.hasMap.remove(h.player.getUUID()); current.pings.remove(h.player.getUUID()); current.leave(h.player); } });
 		ServerPlayerEvents.AFTER_RESPAWN.register((old, p, alive) -> { if (current != null) current.spawn(p); });
 		ServerLivingEntityEvents.AFTER_DEATH.register((e, src) -> { if (current != null) { if (e instanceof ServerPlayer v) current.feed(v, src); current.death(e, player(src)); } });
 		ServerLivingEntityEvents.AFTER_DAMAGE.register((e, src, base, taken, blocked) -> { if (current == null) return; current.damaged(e, player(src)); if (e instanceof ServerPlayer p && src.getEntity() != null && ServerPlayNetworking.canSend(p, Net.Hurt.TYPE)) ServerPlayNetworking.send(p, new Net.Hurt(src.getEntity().getX(), src.getEntity().getZ())); });
@@ -200,44 +200,50 @@ public abstract class Game {
 		for (ServerPlayer p : server.getPlayerList().getPlayers()) if (ServerPlayNetworking.canSend(p, Net.Kill.TYPE)) ServerPlayNetworking.send(p, msg);
 	}
 
-	/** Cascos y chalecos que tenía cada uno en la última revisión: solo se pone solo lo recién cogido, no lo que alguien se quita. */
-	private static final Map<java.util.UUID, Map<net.minecraft.world.item.Item, Integer>> ARMOR = new java.util.HashMap<>();
+	// ---- mapa ----
+	private Net.MapImage image;
+	private final Set<UUID> hasMap = new java.util.HashSet<>();
+	private final Map<UUID, Net.Mark> pings = new HashMap<>();
 
-	/** Ordena solo: munición y accesorios a la mochila, y casco o chaleco puestos al cogerlos si mejoran el que llevas. La barra rápida queda para armas y curas. */
-	private static void tidy(ServerPlayer p) {
-		if (!p.inventoryMenu.getCarried().isEmpty()) return; // está moviendo algo
-		var inv = p.getInventory();
-		Map<net.minecraft.world.item.Item, Integer> have = new java.util.HashMap<>();
-		for (int i = 0; i < 36; i++) if (Armas.armorLevel(inv.getItem(i)) > 0) have.merge(inv.getItem(i).getItem(), inv.getItem(i).getCount(), Integer::sum);
-		for (var e : List.of(EquipmentSlot.HEAD, EquipmentSlot.CHEST)) if (Armas.armorLevel(p.getItemBySlot(e)) > 0) have.merge(p.getItemBySlot(e).getItem(), 1, Integer::sum);
-		var last = ARMOR.put(p.getUUID(), have);
-		Map<net.minecraft.world.item.Item, Integer> before = last == null ? Map.of() : last;
-		for (int i = 0; i < 36; i++) {
-			ItemStack s = inv.getItem(i);
-			if (s.isEmpty()) continue;
-			if (Armas.armorLevel(s) > 0 && s.getCount() == 1 && have.get(s.getItem()) > before.getOrDefault(s.getItem(), 0)) { // recién cogido
-				var slot = p.getEquipmentSlotForItem(s);
-				ItemStack worn = p.getItemBySlot(slot);
-				if (worn.isEmpty() || Armas.armorLevel(worn) > 0 && Armas.armorLevel(s) > Armas.armorLevel(worn)) { ItemStack old = worn.copy(); p.setItemSlot(slot, s.copy()); inv.setItem(i, old); s = old; if (s.isEmpty()) continue; }
-			}
-			if (i >= 9 || s.getItem() instanceof GunItem || s.getItem() instanceof HealItem) continue;
-			for (int j = 9; j < 36 && !s.isEmpty(); j++) {
-				ItemStack t = inv.getItem(j);
-				if (!ItemStack.isSameItemSameComponents(s, t)) continue;
-				int n = Math.min(s.getCount(), t.getMaxStackSize() - t.getCount());
-				if (n > 0) { t.grow(n); s.shrink(n); }
-			}
-			for (int j = 9; j < 36 && !s.isEmpty(); j++) if (inv.getItem(j).isEmpty()) { inv.setItem(j, s.copy()); inv.setItem(i, ItemStack.EMPTY); break; }
+	abstract Net.MapImage drawMap();
+	/** Lo que este jugador ve marcado, aparte de sus compañeros y sus marcas. */
+	List<Net.Mark> marks(ServerPlayer p) { return List.of(); }
+	/** Con quién comparte posición, nombre y marcas. */
+	List<ServerPlayer> mates(ServerPlayer p) { return List.of(); }
+	void redraw() { image = null; hasMap.clear(); pings.clear(); }
+
+	public void ping(ServerPlayer p, Net.Ping m) {
+		if (!Float.isFinite(m.x()) || !Float.isFinite(m.z())) return;
+		var old = pings.get(p.getUUID());
+		if (old != null && Math.hypot(old.x() - m.x(), old.z() - m.z()) < 6) pings.remove(p.getUUID()); else pings.put(p.getUUID(), new Net.Mark(Net.PING, m.x(), m.z(), p.getScoreboardName()));
+		sendMarks(p); mates(p).forEach(this::sendMarks);
+	}
+	private void sendMarks(ServerPlayer p) {
+		if (!ServerPlayNetworking.canSend(p, Net.Marks.TYPE)) return;
+		List<Net.Mark> out = new ArrayList<>(marks(p));
+		if (pings.containsKey(p.getUUID())) out.add(pings.get(p.getUUID()));
+		for (ServerPlayer o : mates(p)) if (o != p) {
+			if (o.isAlive() && !o.isSpectator() && o.level() == level) out.add(new Net.Mark(Net.MATE, (float) o.getX(), (float) o.getZ(), o.getScoreboardName()));
+			if (pings.containsKey(o.getUUID())) out.add(pings.get(o.getUUID()));
+		}
+		ServerPlayNetworking.send(p, new Net.Marks(out.size() > 200 ? List.copyOf(out.subList(0, 200)) : out));
+	}
+	private void sendMaps(int now) {
+		if (now % 10 != 0) return;
+		for (ServerPlayer p : server.getPlayerList().getPlayers()) {
+			if (!hasMap.contains(p.getUUID()) && ServerPlayNetworking.canSend(p, Net.MapImage.TYPE)) { if (image == null) image = drawMap(); ServerPlayNetworking.send(p, image); hasMap.add(p.getUUID()); }
+			sendMarks(p);
 		}
 	}
 
 	private void upkeep() {
 		int now = server.getTickCount();
+		sendMaps(now);
 		for (ServerPlayer p : server.getPlayerList().getPlayers()) {
 			p.getFoodData().setFoodLevel(18); // permite correr sin hambre
 			p.getFoodData().setSaturation(0);
 			p.removeEffect(MobEffects.HUNGER);
-			if (now % 5 == 0 && p.isAlive() && !p.isSpectator()) tidy(p);
+			if (p.isAlive() && !p.isSpectator()) Inv.tidy(p);
 			if (p.isAlive() && now % 10 == 0 && now - lastHurt.getOrDefault(p.getUUID(), -200) > regenDelay(p)) p.heal(1);
 		}
 	}

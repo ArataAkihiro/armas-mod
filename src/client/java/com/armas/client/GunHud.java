@@ -62,6 +62,7 @@ public final class GunHud implements net.fabricmc.fabric.api.client.rendering.v1
 			Ui.text(g, "ESPECTADOR", cx, h - 28, 1, Ui.GRAY, 1);
 		}
 		if (!scoped) compass(g, mc, p, cx);
+		minimap(g, p);
 		board(g, p);
 		feed(g, p, w, cx, cy, now);
 		if (mc.options.keyPlayerList.isDown() && mc.gui.screen() == null) TabList.draw(g, mc);
@@ -136,16 +137,22 @@ public final class GunHud implements net.fabricmc.fabric.api.client.rendering.v1
 	}
 
 	// ---- ayudas en el mundo ----
+	/** Objeto del suelo al que se apunta, o el más cercano que no se coge solo. */
+	static ItemEntity target;
 	private void prompts(GuiGraphicsExtractor g, Minecraft mc, LocalPlayer p, int cx, int cy) {
 		String use = mc.options.keyUse.getTranslatedKeyMessage().getString();
 		if (GunClient.board.title().equals("BATTLE ROYALE") && mc.hitResult instanceof BlockHitResult hit && mc.level.getBlockState(hit.getBlockPos()).is(Blocks.BARREL)) { prompt(g, "[" + use + "] abrir", cx, cy + 40); return; }
 		Vec3 eye = p.getEyePosition(pt), look = p.getViewVector(pt);
-		ItemEntity best = null; double dot = .985;
+		ItemEntity best = null; double dot = .97; target = null;
 		for (ItemEntity e : mc.level.getEntitiesOfClass(ItemEntity.class, p.getBoundingBox().inflate(7))) {
 			double d = e.position().add(0, .25, 0).subtract(eye).normalize().dot(look);
 			if (d > dot && p.hasLineOfSight(e)) { dot = d; best = e; }
 		}
-		if (best != null) prompt(g, Ui.name(best.getItem()) + (best.getItem().getCount() > 1 ? " x" + best.getItem().getCount() : "") + "  ·  acércate para cogerlo", cx, cy + 40);
+		if (best == null) return;
+		target = best;
+		boolean near = best.distanceTo(p) < 4, swap = !com.armas.Inv.fits(p, best.getItem());
+		String name = Ui.name(best.getItem()) + (best.getItem().getCount() > 1 ? " x" + best.getItem().getCount() : "");
+		prompt(g, near ? "[" + mc.options.keySwapOffhand.getTranslatedKeyMessage().getString() + "] " + (swap ? "cambiar por " : "coger ") + name : name, cx, cy + 40);
 	}
 	private void prompt(GuiGraphicsExtractor g, String s, int cx, int y) {
 		int tw = Ui.font().width(s);
@@ -202,15 +209,24 @@ public final class GunHud implements net.fabricmc.fabric.api.client.rendering.v1
 		}
 	}
 
+	private static final int MINI = 72;
+	private void minimap(GuiGraphicsExtractor g, LocalPlayer p) {
+		if (MapView.map == null) return;
+		float s = MapView.map.w() > 250 ? .55f : .95f;
+		MapView.draw(g, 8, 6, MINI, MINI, Mth.lerp(pt, p.xo, p.getX()), Mth.lerp(pt, p.zo, p.getZ()), s, false, pt, 0, 0);
+		Ui.text(g, GunClient.MAP.getTranslatedKeyMessage().getString(), 8 + MINI - 3, 6 + MINI - 8, .7f, Ui.WHITE, 2);
+	}
+
 	private void board(GuiGraphicsExtractor g, LocalPlayer p) {
 		var b = GunClient.board;
 		if (b.title().isEmpty()) return;
 		int bw = Math.max(108, Ui.font().width(b.title()) + 20), bh = 20 + b.lines().size() * 12;
-		g.fillGradient(8, 6, 8 + bw, 6 + bh, 0xC0161A21, 0x80161A21); g.fill(8, 6, 10, 6 + bh, Ui.GOLD);
-		Ui.text(g, b.title(), 16, 11, Ui.GOLD);
+		int top = MapView.map == null ? 6 : 6 + MINI + 4;
+		g.fillGradient(8, top, 8 + bw, top + bh, 0xC0161A21, 0x80161A21); g.fill(8, top, 10, top + bh, Ui.GOLD);
+		Ui.text(g, b.title(), 16, top + 5, Ui.GOLD);
 		for (int i = 0; i < b.lines().size(); i++) {
 			String[] s = b.lines().get(i).split("  ", 2);
-			int y = 24 + i * 12;
+			int y = top + 18 + i * 12;
 			if (s.length < 2) { Ui.text(g, s[0], 16, y, Ui.WHITE); continue; }
 			boolean me = s[1].startsWith(p.getScoreboardName());
 			Ui.text(g, Ui.fit(s[1], bw - 42), 16, y, me ? Ui.GOLD : Ui.WHITE); Ui.text(g, s[0], 2 + bw, y, 1, me ? Ui.GOLD : Ui.WHITE, 2);

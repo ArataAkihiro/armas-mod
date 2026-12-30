@@ -178,7 +178,7 @@ for a,n in AMMO.items():
     model(f'ammo_{a}', [box(9,3,9,4,12,c),box(9.2,5,7,3.9,12.1,'dark'),box(7,9,10.5,5,11,'brass')], icon); out(A+f'items/ammo_{a}.json', {'model':M(f'ammo_{a}')}); lang[f'item.armas.ammo_{a}'] = 'Munición '+n
 for a,n,e in (('venda','Venda',[box(5,5,10,5,11,'white'),box(5.2,6.8,8.2,4.9,11.1,'red')]),('botiquin','Botiquín',[box(11,4,11,4,12,'red'),box(6,6.8,8.2,3.9,12.1,'white'),box(1.6,5,10,3.9,12.1,'white'),box(3,11,12,7,9,'dark')])):
     model(f'heal_{a}', e, icon); out(A+f'items/{a}.json', {'model':M(f'heal_{a}')}); lang[f'item.armas.{a}'] = n
-lang.update({'itemGroup.armas.main':'Armas','key.category.armas.main':'Armas','key.armas.reload':'Recargar','key.armas.equip':'Equipar arma','key.armas.mode':'Elegir modo (anfitrión)',
+lang.update({'itemGroup.armas.main':'Armas','key.category.armas.main':'Armas','key.armas.reload':'Recargar','key.armas.equip':'Equipar arma','key.armas.modes':'Elegir modo (anfitrión)','key.armas.map':'Mapa','key.swapOffhand':'Coger del suelo',
  'death.attack.armas.bullet':'%1$s cayó en el tiroteo','death.attack.armas.bullet.player':'%2$s abatió a %1$s','death.attack.armas.bullet.item':'%2$s abatió a %1$s con %3$s'})
 for l in ('es_es','es_mx','es_ar','en_us'): out(A+f'lang/{l}.json', lang)
 out('data/armas/damage_type/bullet.json', {'exhaustion':0.0,'message_id':'armas.bullet','scaling':'never'})

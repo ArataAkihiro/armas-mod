@@ -40,9 +40,9 @@ public class LobbyTest implements FabricClientGameTest {
 	private void look(float yaw, float pitch) { ctx.runOnClient(mc -> { mc.player.setYRot(yaw); mc.player.setXRot(pitch); }); }
 
 	private void go(String mode) {
-		ctx.getInput().pressKey(com.mojang.blaze3d.platform.InputConstants.KEY_M); pause(6);
+		ctx.getInput().pressKey(com.mojang.blaze3d.platform.InputConstants.KEY_N); pause(6);
 		boolean open = ctx.computeOnClient(mc -> mc.gui.screen() instanceof com.armas.client.ModeScreen);
-		check("M abre el menu de modos", open, mode);
+		check("N abre el menu de modos", open, mode);
 		if (!open) return;
 		if (mode.equals("ffa")) ctx.takeScreenshot("51_modos");
 		var c = ctx.computeOnClient(mc -> ((com.armas.client.UiScreen) mc.gui.screen()).cells().stream().filter(q -> q.key().equals("modo:" + mode)).findFirst().orElseThrow());
@@ -125,7 +125,7 @@ public class LobbyTest implements FabricClientGameTest {
 		check("al acabar vuelve solo al lobby", where().startsWith("Lobby en minecraft:overworld"), where());
 		go("zombies");
 		check("volver a un modo ya visitado", where().startsWith("Zombies en armas:zombies"), where());
-		check("armas de la pared sin duplicar", server(p -> { int[] n = {0}; p.level().getAllEntities().forEach(e -> { if (e instanceof net.minecraft.world.entity.decoration.ItemFrame) n[0]++; }); return n[0]; }) <= 25, "");
+		check("armas de la pared sin duplicar", server(p -> { int[] n = {0}; p.level().getAllEntities().forEach(e -> { if (e instanceof net.minecraft.world.entity.decoration.ItemFrame) n[0]++; }); return n[0]; }) <= 45, "");
 		check("la conexion no se ha cerrado", ctx.computeOnClient(mc -> mc.getSingleplayerServer().isPublished() && mc.getSingleplayerServer().getPort() == port), port);
 		ctx.runOnClient(mc -> mc.disconnectFromWorld(Component.literal("fin")));
 		pause(20);

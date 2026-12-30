@@ -2,6 +2,7 @@ package com.armas.game;
 
 import com.armas.Armas;
 import com.armas.GunItem;
+import com.armas.Net;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -53,6 +54,7 @@ public final class Royale extends Game {
 		level.getGameRules().set(GameRules.KEEP_INVENTORY, false, server); // quien cae suelta su botín
 		level.getGameRules().set(GameRules.ELYTRA_MOVEMENT_CHECK, false, server);
 		map = map("royale", () -> new Island(level, rnd));
+		drawMap(); // con el terreno recién hecho aún en memoria
 		border(0, 0, SIZE[0]);
 	}
 
@@ -102,6 +104,17 @@ public final class Royale extends Game {
 	/** Elegido desde el menú: cuenta atrás directa y, al terminar, vuelta al lobby. */
 	void begin() { fromLobby = true; state = State.COUNTDOWN; timer = 200; }
 	@Override void stop() { for (BlockPos d : drops) level.setBlock(d, Blocks.AIR.defaultBlockState(), 3); }
+
+	// ---- mapa ----
+	@Override Net.MapImage drawMap() { return map("plano-royale", () -> MapDraw.draw(level, "La isla", -Island.R, -Island.R, 2 * Island.R + 1, 2 * Island.R + 1, 130, false)); }
+	@Override List<Net.Mark> marks(ServerPlayer p) {
+		List<Net.Mark> out = new ArrayList<>();
+		for (Island.Place q : Island.PLACES) out.add(new Net.Mark(Net.PLACE, q.x(), q.z(), q.name()));
+		for (BlockPos d : drops) out.add(new Net.Mark(Net.DROP, d.getX(), d.getZ(), "Suministros"));
+		var b = level.getWorldBorder();
+		if (state == State.PLAY && phase < WAIT.length && (closing || phase > 0)) out.add(new Net.Mark(Net.ZONE, (float) b.getCenterX(), (float) b.getCenterZ(), "" + SIZE[phase + 1]));
+		return out;
+	}
 
 	// ---- inicio ----
 	private void start() {

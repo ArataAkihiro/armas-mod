@@ -18,7 +18,8 @@ public final class GunClient {
 	private static final KeyMapping.Category CATEGORY = KeyMapping.Category.register(Armas.id("main"));
 	static final KeyMapping RELOAD = KeyMappingHelper.registerKeyMapping(new KeyMapping("key.armas.reload", InputConstants.KEY_R, CATEGORY));
 	static final KeyMapping EQUIP = KeyMappingHelper.registerKeyMapping(new KeyMapping("key.armas.equip", InputConstants.KEY_B, CATEGORY));
-	static final KeyMapping MODE = KeyMappingHelper.registerKeyMapping(new KeyMapping("key.armas.mode", InputConstants.KEY_M, CATEGORY));
+	static final KeyMapping MODE = KeyMappingHelper.registerKeyMapping(new KeyMapping("key.armas.modes", InputConstants.KEY_N, CATEGORY)); // otro nombre: así no hereda la M guardada en las opciones
+	static final KeyMapping MAP = KeyMappingHelper.registerKeyMapping(new KeyMapping("key.armas.map", InputConstants.KEY_M, CATEGORY));
 	static float ads, oAds, kick, oKick;
 	static int reloadStart = -1, reloadTicks, ticks, hitUntil, hitKind;
 	static Net.Board board = new Net.Board("", List.of());
@@ -51,9 +52,27 @@ public final class GunClient {
 		return n;
 	}
 
+	/** La tecla de cambiar de mano (F) aquí sirve para coger del suelo. */
+	static void before(Minecraft mc) {
+		if (mc.player == null) { slot = 0; return; }
+		while (mc.options.keySwapOffhand.consumeClick()) { var e = GunHud.target; if (e != null && e.isAlive() && !mc.player.isSpectator()) take(e); }
+	}
+	static void take(net.minecraft.world.entity.item.ItemEntity e) { ClientPlayNetworking.send(new Net.Take(e.getId())); }
+
+	/** La rueda se salta las casillas vacías. */
+	private static int slot;
+	private static void skipEmpty(Minecraft mc) {
+		var inv = mc.player.getInventory();
+		int now = inv.getSelectedSlot(), step = now - slot == 1 || now - slot == -8 ? 1 : now - slot == -1 || now - slot == 8 ? -1 : 0;
+		if (step != 0 && inv.getItem(now).isEmpty()) for (int i = 1; i < 9; i++) { int s = Math.floorMod(now + step * i, 9); if (!inv.getItem(s).isEmpty()) { inv.setSelectedSlot(now = s); break; } }
+		slot = now;
+	}
+
 	static void tick(Minecraft mc) {
+		if (mc.player != null) skipEmpty(mc);
 		ticks++;
 		while (EQUIP.consumeClick()) if (mc.player != null && !mc.player.isSpectator() && mc.gui.screen() == null) mc.gui.setScreen(new WeaponScreen());
+		while (MAP.consumeClick()) if (mc.player != null && mc.gui.screen() == null && MapView.map != null) mc.gui.setScreen(new MapScreen());
 		while (MODE.consumeClick()) if (mc.gui.screen() == null && ModeScreen.canOpen(mc)) mc.gui.setScreen(new ModeScreen());
 		boolean click = clicked;
 		clicked = false;

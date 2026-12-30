@@ -95,12 +95,17 @@ public class RoyaleTest implements FabricClientGameTest {
 		ctx.takeScreenshot("42_azotea");
 
 		// Curarse manteniendo clic derecho
-		server(p -> { p.setGameMode(GameType.ADVENTURE); p.teleportTo(-30.5, 200, 60.5); p.level().setBlock(new net.minecraft.core.BlockPos(-31, 199, 60), net.minecraft.world.level.block.Blocks.STONE.defaultBlockState(), 3); p.setHealth(8); p.getInventory().clearContent(); p.getInventory().setItem(p.getInventory().getSelectedSlot(), new net.minecraft.world.item.ItemStack(Armas.ITEMS.get("venda"), 2)); return 0; });
+		server(p -> { p.setGameMode(GameType.ADVENTURE); p.teleportTo(-30.5, 200, 60.5); p.level().setBlock(new net.minecraft.core.BlockPos(-31, 199, 60), net.minecraft.world.level.block.Blocks.STONE.defaultBlockState(), 3); p.setHealth(8); p.getInventory().clearContent(); p.getInventory().setSelectedSlot(3); p.connection.send(new net.minecraft.network.protocol.game.ClientboundSetHeldSlotPacket(3)); p.getInventory().setItem(3, new net.minecraft.world.item.ItemStack(Armas.ITEMS.get("venda"), 2)); return 0; });
 		look(0, -40); pause(14);
 		float before = server(p -> p.getHealth());
 		ctx.getInput().holdKey(o -> o.keyUse); pause(56); ctx.getInput().releaseKey(o -> o.keyUse); pause(4);
 		check("la venda cura y sin ella no hay regeneracion", before == 8 && server(p -> p.getHealth()) == 13, before + " -> " + server(p -> p.getHealth()));
 
+		// Mapa grande
+		ctx.getInput().pressKey(com.mojang.blaze3d.platform.InputConstants.KEY_M); pause(6); ctx.takeScreenshot("42_mapa");
+		check("M abre el mapa de la isla", ctx.computeOnClient(mc -> mc.gui.screen() instanceof com.armas.client.MapScreen && com.armas.client.MapView.name().equals("La isla") && com.armas.client.MapView.drawn() > .95 && com.armas.client.MapView.marks().size() >= 9), ctx.computeOnClient(mc -> com.armas.client.MapView.name() + " " + com.armas.client.MapView.drawn() + " " + com.armas.client.MapView.marks().size()));
+		ctx.getInput().pressKey(com.mojang.blaze3d.platform.InputConstants.KEY_M); pause(4);
+		check("M lo cierra", ctx.computeOnClient(mc -> mc.gui.screen() == null), "");
 		// Zona y suministros
 		server(p -> { game.skip(); return 0; }); pause(10);
 		check("la zona se cierra", server(p -> game.closing() && p.level().getWorldBorder().getSize() < 460), server(p -> p.level().getWorldBorder().getSize()));
