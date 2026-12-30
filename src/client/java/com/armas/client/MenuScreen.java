@@ -45,8 +45,8 @@ public class MenuScreen extends Screen {
 		Updater.check();
 		update = Button.builder(Component.empty(), b -> Updater.run()).bounds(width - 220, height - 30, 200, 20).build();
 		updateShown = false;
-		add(x, y, "Todos contra todos", this::play).active = true;
-		add(x, y + 24, "Zombies (en construcción)", () -> {}).active = false;
+		add(x, y, "Todos contra todos", () -> play("ffa")).active = true;
+		add(x, y + 24, "Zombies", () -> play("zombies"));
 		add(x, y + 48, "Battle royale (en construcción)", () -> {}).active = false;
 		add(x, y + 78, "Unirse a un amigo", () -> minecraft.gui.setScreen(new JoinMultiplayerScreen(this)));
 		addRenderableWidget(Button.builder(Component.literal("Opciones"), b -> minecraft.gui.setScreen(new OptionsScreen(this, minecraft.options))).bounds(x, y + 102, 98, 20).build());
@@ -57,9 +57,9 @@ public class MenuScreen extends Screen {
 		return addRenderableWidget(Button.builder(Component.literal(text), b -> run.run()).bounds(x, y, 200, 20).build());
 	}
 
-	public void play() {
+	public void play(String mode) {
 		deleteOldMatches();
-		String id = Game.PREFIX + System.currentTimeMillis();
+		String id = Game.PREFIX + mode + "-" + System.currentTimeMillis();
 		var settings = new LevelSettings(id, GameType.ADVENTURE, new LevelSettings.DifficultySettings(Difficulty.NORMAL, false, false), false, WorldDataConfiguration.DEFAULT);
 		minecraft.createWorldOpenFlows().createFreshLevel(id, settings, new WorldOptions(0, false, false), reg -> {
 			var flat = new FlatLevelGeneratorSettings(Optional.empty(), reg.lookupOrThrow(Registries.BIOME).getOrThrow(Biomes.PLAINS), List.of());

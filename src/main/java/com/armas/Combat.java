@@ -32,8 +32,11 @@ public final class Combat {
 	private static final double SPEED_SCALE = 1 / 3.0;
 	private static final double GRAVITY = 9.8 / 400;
 
+	/** Si el último impacto fue en la cabeza; los modos lo consultan durante el daño. */
+	public static boolean lastHead;
+
 	private static final class Bullet {
-		ServerPlayer owner; ServerLevel level; GunStats gun; Vec3 pos, vel; double travelled; float rangeFactor; int life;
+		ServerPlayer owner; ServerLevel level; GunStats gun; Vec3 pos, vel; double travelled; float rangeFactor; int life, power;
 	}
 	private static final class State { double nextShot; int reloadEnd = -1; ItemStack reloading = ItemStack.EMPTY; }
 
@@ -63,7 +66,7 @@ public final class Combat {
 		Vec3 eye = p.getEyePosition();
 		for (int i = 0; i < g.pellets(); i++) {
 			Bullet b = new Bullet();
-			b.owner = p; b.level = level; b.gun = g; b.pos = eye; b.life = 60; b.rangeFactor = silenced ? .85f : 1;
+			b.owner = p; b.level = level; b.gun = g; b.pos = eye; b.life = 60; b.power = stack.getOrDefault(Armas.POWER, 0); b.rangeFactor = silenced ? .85f : 1;
 			float yaw = shot.yaw() + (float) (p.getRandom().nextGaussian() * spread * .5);
 			float pitch = shot.pitch() + (float) (p.getRandom().nextGaussian() * spread * .5);
 			b.vel = Vec3.directionFromRotation(pitch, yaw).scale(g.speed() * SPEED_SCALE / 20);
@@ -147,7 +150,8 @@ public final class Combat {
 		float zone = head ? b.gun.head() : rel < .42 ? .65f : 1;
 		double range = b.gun.range() * b.rangeFactor;
 		double falloff = distance <= range ? 1 : Math.max(b.gun.pellets() > 1 ? .1 : .5, 1 - (distance - range) / (range * 2));
-		float amount = (float) (b.gun.damage() / 5 * zone * falloff);
+		float amount = (float) (b.gun.damage() / 5 * zone * falloff * (1 + .75 * b.power));
+		lastHead = head;
 		boolean hurt = target.hurtServer(b.level, b.level.damageSources().source(BULLET, b.owner), amount);
 		b.level.sendParticles(ParticleTypes.DAMAGE_INDICATOR, at.x, at.y, at.z, 2, .1, .1, .1, .1);
 		if (hurt && ServerPlayNetworking.canSend(b.owner, Net.Hit.TYPE)) ServerPlayNetworking.send(b.owner, new Net.Hit(!target.isAlive() ? 2 : head ? 1 : 0));

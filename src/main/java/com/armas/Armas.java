@@ -30,6 +30,10 @@ public class Armas implements ModInitializer {
 	public static final DataComponentType<Integer> AMMO = Registry.register(BuiltInRegistries.DATA_COMPONENT_TYPE, id("ammo"),
 		DataComponentType.<Integer>builder().persistent(Codec.INT).networkSynchronized(ByteBufCodecs.VAR_INT).ignoreSwapAnimation().build());
 
+	/** Nivel de mejora del arma en el modo zombies. */
+	public static final DataComponentType<Integer> POWER = Registry.register(BuiltInRegistries.DATA_COMPONENT_TYPE, id("power"),
+		DataComponentType.<Integer>builder().persistent(Codec.INT).networkSynchronized(ByteBufCodecs.VAR_INT).ignoreSwapAnimation().build());
+
 	public static Identifier id(String path) { return Identifier.fromNamespaceAndPath(ID, path); }
 
 	private static <T extends Item> T item(String name, Function<Item.Properties, T> make) {

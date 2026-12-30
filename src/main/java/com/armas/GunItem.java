@@ -106,6 +106,8 @@ public class GunItem extends Item {
 	public void appendHoverText(ItemStack stack, TooltipContext context, TooltipDisplay display, Consumer<Component> out, TooltipFlag flag) {
 		out.accept(Component.literal("Daño " + Math.round(stats.damage()) + (stats.pellets() > 1 ? " x" + stats.pellets() : "")
 			+ "  ·  " + Math.round(60 / stats.interval()) + " dpm  ·  " + ammo(stack) + "/" + magSize(stack)).withStyle(ChatFormatting.GRAY));
+		int power = stack.getOrDefault(Armas.POWER, 0);
+		if (power > 0) out.accept(Component.literal("Mejora nivel " + power).withStyle(ChatFormatting.GOLD));
 		for (char s : stats.slots().toCharArray()) {
 			String id = attachment(stack, s);
 			String label = switch (s) { case 'S' -> "Mira"; case 'M' -> "Bocacha"; case 'G' -> "Empuñadura"; case 'C' -> "Cargador"; default -> "Culata"; };

@@ -93,7 +93,7 @@ fabricApi {
 }
 
 // Ver la prueba a velocidad real: gradlew runClientGameTest -Pver
-loom.runs.named('clientGameTest') { if (project.hasProperty('ver')) vmArg '-Darmas.watch=true'; if (project.hasProperty('corta')) vmArg '-Darmas.corta=true' }
+loom.runs.named('clientGameTest') { if (project.hasProperty('modo')) vmArg '-Darmas.modo=' + project.property('modo'); if (project.hasProperty('ver')) vmArg '-Darmas.watch=true'; if (project.hasProperty('corta')) vmArg '-Darmas.corta=true' }
 
 // Probar junto a los mods del instalador: -PconMods=<carpeta con los jar>
 if (project.hasProperty('conMods')) dependencies { runtimeOnly fileTree(dir: project.property('conMods'), include: '*.jar', excludes: ['armas-*.jar', 'fabric-api-*.jar']) }

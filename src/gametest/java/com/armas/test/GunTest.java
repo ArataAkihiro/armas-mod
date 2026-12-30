@@ -107,12 +107,13 @@ public class GunTest implements FabricClientGameTest {
 
 	@Override
 	public void runTest(ClientGameTestContext context) {
+		if ("zombies".equals(System.getProperty("armas.modo"))) { new ZombiesTest().runTest(context); return; }
 		ctx = context;
 		ctx.runOnClient(mc -> org.lwjgl.sdl.SDLVideo.SDL_RaiseWindow(mc.getWindow().handle()));
 		ctx.waitForScreen(MenuScreen.class);
 		pause(20);
 		ctx.takeScreenshot("01_menu");
-		ctx.runOnClient(mc -> new MenuScreen() {{ init(mc.getWindow().getGuiScaledWidth(), mc.getWindow().getGuiScaledHeight()); }}.play());
+		ctx.runOnClient(mc -> new MenuScreen() {{ init(mc.getWindow().getGuiScaledWidth(), mc.getWindow().getGuiScaledHeight()); }}.play("ffa"));
 		ctx.waitFor(mc -> mc.player != null && mc.level != null && Game.active() && mc.gui.screen() == null, 1200);
 		pause(80);
 		ctx.takeScreenshot("03_partida");
