@@ -33,6 +33,10 @@ public final class Combat {
 
 	/** Si el último impacto fue en la cabeza; los modos lo consultan durante el daño. */
 	public static boolean lastHead;
+	/** Con qué se está haciendo daño ahora mismo, para el aviso de bajas. */
+	public static String weapon = "";
+	/** Multiplicador contra enemigos que no son jugadores: potenciador de baja instantánea. */
+	public static float bonus = 1;
 
 	private static final class Bullet {
 		ServerPlayer owner; ServerLevel level; GunStats gun; Vec3 pos, vel; double travelled; float rangeFactor; int life, power;
@@ -42,13 +46,14 @@ public final class Combat {
 	private static final List<Bullet> BULLETS = new ArrayList<>();
 	private static final Map<UUID, State> STATES = new HashMap<>();
 
-	public static void clear() { BULLETS.clear(); STATES.clear(); }
+	public static void clear() { BULLETS.clear(); STATES.clear(); bonus = 1; }
 	static void forget(ServerPlayer p) { STATES.remove(p.getUUID()); }
 	private static State state(ServerPlayer p) { return STATES.computeIfAbsent(p.getUUID(), k -> new State()); }
 
 	static void fire(ServerPlayer p, Net.Fire shot) {
 		ItemStack stack = p.getMainHandItem();
 		if (!(stack.getItem() instanceof GunItem gun) || !p.isAlive() || p.isSpectator()) return;
+		if (com.armas.game.Game.active() && !com.armas.game.Game.current().canFight(p)) return;
 		if (!Float.isFinite(shot.yaw()) || !Float.isFinite(shot.pitch())) return;
 		State st = state(p);
 		int now = p.level().getServer().getTickCount();
@@ -57,21 +62,29 @@ public final class Combat {
 		GunStats g = gun.stats;
 		st.nextShot = Math.max(st.nextShot, now - 1) + g.interval() * 20;
 		stack.set(Armas.AMMO, GunItem.ammo(stack) - 1);
+		Stats.add(p, Stats.SHOTS, g.pellets());
 
 		ServerLevel level = p.level();
 		boolean silenced = GunItem.has(stack, "silencer") || g.id().equals("vss");
 		double moving = p.getDeltaMovement().horizontalDistance() > .08 || !p.onGround() ? 1.6 : 1;
 		double spread = g.pellets() > 1 ? g.spread() * (shot.aiming() ? .8 : 1) : shot.aiming() ? .06 * moving : g.spread() * moving * (p.isCrouching() ? .7 : 1);
 		Vec3 eye = p.getEyePosition();
+		List<org.joml.Vector3fc> shots = new ArrayList<>();
 		for (int i = 0; i < g.pellets(); i++) {
 			Bullet b = new Bullet();
 			b.owner = p; b.level = level; b.gun = g; b.pos = eye; b.life = 60; b.power = stack.getOrDefault(Armas.POWER, 0); b.rangeFactor = silenced ? .85f : 1;
 			float yaw = shot.yaw() + (float) (p.getRandom().nextGaussian() * spread * .5);
 			float pitch = shot.pitch() + (float) (p.getRandom().nextGaussian() * spread * .5);
 			b.vel = Vec3.directionFromRotation(pitch, yaw).scale(g.speed() * SPEED_SCALE / 20);
+			shots.add(b.vel.toVector3f());
 			if (step(b)) BULLETS.add(b);
 		}
+		var trace = new Net.Trace(p.getId(), silenced, g.interval() < .06 ? 3 : g.interval() < .09 ? 2 : 1, shots);
+		for (ServerPlayer o : level.players()) if (o.distanceToSqr(p) < 200 * 200 && ServerPlayNetworking.canSend(o, Net.Trace.TYPE)) ServerPlayNetworking.send(o, trace);
 		sound(level, p, Sounds.get(silenced ? "shot_silenced" : "shot_" + g.cls()), silenced ? .8f : 5, .96f + p.getRandom().nextFloat() * .08f);
+		// Casquillo por la derecha; el fogonazo lo dibuja cada cliente
+		Vec3 look = p.getLookAngle(), right = new Vec3(-look.z, 0, look.x).normalize(), side = eye.add(look.scale(.45)).add(right.scale(.28)).add(0, -.28, 0);
+		level.sendParticles(new net.minecraft.core.particles.ItemParticleOption(ParticleTypes.ITEM, Armas.ITEMS.get("ammo_" + g.ammo())), side.x, side.y, side.z, 0, right.x, .9, right.z, .16);
 		if (g.cls().equals("sr") || g.id().equals("s1897")) sound(level, p, Sounds.get("bolt"), .5f, 1);
 	}
 
@@ -119,6 +132,38 @@ public final class Combat {
 		}
 	}
 
+	private static final java.util.Set<net.minecraft.world.level.block.SoundType> METAL = java.util.Set.of(net.minecraft.world.level.block.SoundType.METAL, net.minecraft.world.level.block.SoundType.IRON, net.minecraft.world.level.block.SoundType.COPPER, net.minecraft.world.level.block.SoundType.CHAIN, net.minecraft.world.level.block.SoundType.ANVIL);
+
+	/** Golpe con lo que lleve en la casilla de cuerpo a cuerpo. */
+	static void melee(ServerPlayer p) {
+		ItemStack s = p.getInventory().getItem(5);
+		if (!(s.getItem() instanceof MeleeItem m) || !p.isAlive() || p.isSpectator() || p.getCooldowns().isOnCooldown(s) || com.armas.game.Game.active() && !com.armas.game.Game.current().canFight(p)) return;
+		p.getCooldowns().addCooldown(s, m.cooldown);
+		Vec3 eye = p.getEyePosition(), to = eye.add(p.getLookAngle().scale(3));
+		sound(p.level(), p, net.minecraft.sounds.SoundEvents.PLAYER_ATTACK_SWEEP, .7f, 1.2f);
+		var wall = p.level().clip(new ClipContext(eye, to, ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, p));
+		Vec3 end = wall.getLocation();
+		var hit = ProjectileUtil.getEntityHitResult(p, eye, end, new AABB(eye, end).inflate(1), e -> e instanceof LivingEntity l && l.isAlive() && !e.isSpectator(), 9);
+		if (hit == null || !(hit.getEntity() instanceof LivingEntity target)) return;
+		boolean behind = target.getLookAngle().multiply(1, 0, 1).normalize().dot(p.getLookAngle().multiply(1, 0, 1).normalize()) > .5;
+		float amount = m.damage * (behind && target instanceof ServerPlayer ? 2 : 1); // por la espalda, el doble
+		weapon = m.id; lastHead = false;
+		boolean hurt;
+		try { hurt = target.hurtServer(p.level(), p.level().damageSources().playerAttack(p), target instanceof ServerPlayer ? amount : amount * bonus); } finally { weapon = ""; }
+		if (!hurt) return;
+		if (m.id.equals("sarten")) sound(p.level(), p, net.minecraft.sounds.SoundEvents.ANVIL_LAND, .5f, 1.8f);
+		Stats.add(p, Stats.DAMAGE, Math.round(amount * 5));
+		if (ServerPlayNetworking.canSend(p, Net.Hit.TYPE)) ServerPlayNetworking.send(p, new Net.Hit(target.isAlive() ? 0 : 2));
+	}
+
+	/** La sartén guardada a la espalda para las balas que llegan por detrás. */
+	private static boolean pan(Bullet b, LivingEntity target, double rel) {
+		if (!(target instanceof ServerPlayer p) || rel < .4 || rel > .82 || p.getInventory().getSelectedSlot() == 5 || !(p.getInventory().getItem(5).getItem() instanceof MeleeItem m) || !m.id.equals("sarten")) return false;
+		if (p.getLookAngle().multiply(1, 0, 1).normalize().dot(b.vel.multiply(1, 0, 1).normalize()) < .6) return false;
+		b.level.playSound(null, p.getX(), p.getY(), p.getZ(), net.minecraft.sounds.SoundEvents.ANVIL_LAND, SoundSource.PLAYERS, 1, 2);
+		return true;
+	}
+
 	/** Avanza un tick. Devuelve false cuando la bala ha terminado. */
 	private static boolean step(Bullet b) {
 		Vec3 to = b.pos.add(b.vel);
@@ -133,7 +178,10 @@ public final class Combat {
 			return false;
 		}
 		if (block.getType() != HitResult.Type.MISS) {
-			b.level.sendParticles(new BlockParticleOption(ParticleTypes.BLOCK, b.level.getBlockState(block.getBlockPos())), end.x, end.y, end.z, 5, .05, .05, .05, .05);
+			b.level.sendParticles(new BlockParticleOption(ParticleTypes.BLOCK, b.level.getBlockState(block.getBlockPos())), end.x, end.y, end.z, 6, .05, .05, .05, .05);
+			var type = b.level.getBlockState(block.getBlockPos()).getSoundType();
+			if (METAL.contains(type)) { b.level.sendParticles(ParticleTypes.ELECTRIC_SPARK, end.x, end.y, end.z, 5, .05, .05, .05, .25); b.level.playSound(null, end.x, end.y, end.z, net.minecraft.sounds.SoundEvents.CHAIN_HIT, SoundSource.BLOCKS, .8f, 1.5f); }
+			else b.level.playSound(null, end.x, end.y, end.z, type.getHitSound(), SoundSource.BLOCKS, .5f, 1.1f);
 			return false;
 		}
 		b.travelled += b.vel.length();
@@ -144,13 +192,17 @@ public final class Combat {
 
 	private static void damage(Bullet b, LivingEntity target, Vec3 at, double distance) {
 		double rel = (at.y - target.getY()) / target.getBbHeight();
+		if (pan(b, target, rel)) return;
 		boolean head = at.y >= target.getEyeY() - .22;
 		float zone = head ? b.gun.head() : rel < .42 ? .65f : 1;
 		double range = b.gun.range() * b.rangeFactor;
 		double falloff = distance <= range ? 1 : Math.max(b.gun.pellets() > 1 ? .1 : .5, 1 - (distance - range) / (range * 2));
-		float amount = (float) (b.gun.damage() / 5 * zone * falloff * (1 + .75 * b.power));
+		float amount = (float) (b.gun.damage() / 5 * zone * falloff * (1 + .75 * b.power) * (target instanceof ServerPlayer ? 1 : bonus));
 		lastHead = head;
-		boolean hurt = target.hurtServer(b.level, b.level.damageSources().source(BULLET, b.owner), amount);
+		weapon = b.gun.id();
+		boolean hurt;
+		try { hurt = target.hurtServer(b.level, b.level.damageSources().source(BULLET, b.owner), amount); } finally { weapon = ""; }
+		if (hurt) { Stats.add(b.owner, Stats.HITS, 1); if (head) Stats.add(b.owner, Stats.HEADS, 1); Stats.add(b.owner, Stats.DAMAGE, Math.round(Math.min(amount, 60) * 5)); }
 		b.level.sendParticles(ParticleTypes.DAMAGE_INDICATOR, at.x, at.y, at.z, 2, .1, .1, .1, .1);
 		if (hurt && ServerPlayNetworking.canSend(b.owner, Net.Hit.TYPE)) ServerPlayNetworking.send(b.owner, new Net.Hit(!target.isAlive() ? 2 : head ? 1 : 0));
 	}

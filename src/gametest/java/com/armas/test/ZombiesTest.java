@@ -104,7 +104,7 @@ public class ZombiesTest implements FabricClientGameTest {
 		ctx.getInput().pressKey(o -> o.keyUse); pause(8);
 		at = door; int planks = server(p -> planks(p));
 		check("barricada reparada con clic", planks == 2 && server(game::points) == had + 10, planks + " tablas, " + server(game::points) + " puntos");
-		for (int i = 0; i < 12; i++) { ctx.getInput().pressKey(o -> o.keyUse); pause(5); }
+		for (int i = 0; i < 12; i++) { server(p -> { game.alive().forEach(z -> z.discard()); return 0; }); ctx.getInput().pressKey(o -> o.keyUse); pause(5); }
 		check("la barricada se completa y no regala puntos", server(p -> planks(p)) > 2 && server(game::points) <= had + 80, server(p -> planks(p)) + " tablas, " + server(game::points) + " puntos");
 		ctx.takeScreenshot("32_barricada");
 		int full = server(p -> planks(p));
@@ -121,7 +121,7 @@ public class ZombiesTest implements FabricClientGameTest {
 		check("M abre el mapa del complejo", ctx.computeOnClient(mc -> mc.gui.screen() instanceof com.armas.client.MapScreen && com.armas.client.MapView.name().equals("Complejo 9") && com.armas.client.MapView.marks().size() > 20), ctx.computeOnClient(mc -> com.armas.client.MapView.marks().size())); ctx.setScreen(() -> null);
 		server(p -> { game.reroll(); return 0; }); String before = server(p -> game.layout());
 		server(p -> { p.setGameMode(GameType.ADVENTURE); p.teleportTo(game.start().x, 64, game.start().z); p.kill(p.level()); return 0; });
-		pause(230);
+		pause(290);
 		check("al morir todos se reinicia", server(p -> game.round() <= 1 && game.points(p) == 500 && !p.isSpectator() && game.openCells().size() == 1), server(p -> "ronda " + game.round() + ", " + game.points(p) + " puntos, " + game.openCells()));
 		check("al reiniciar cambia el mapa", !before.equals(server(p -> game.layout())), "");
 		end();

@@ -61,10 +61,14 @@ public final class GunHud implements net.fabricmc.fabric.api.client.rendering.v1
 			Ui.panel(g, cx - 80, h - 34, 160, 20);
 			Ui.text(g, "ESPECTADOR", cx, h - 28, 1, Ui.GRAY, 1);
 		}
+		if (!scoped && mc.gui.screen() == null && !GunClient.summaryShown()) KeyGuide.draw(g, mc, p, w, h);
 		if (!scoped) compass(g, mc, p, cx);
 		minimap(g, p);
 		board(g, p);
 		feed(g, p, w, cx, cy, now);
+		if (GunClient.summaryShown() && mc.gui.screen() == null) summary(g, p, cx, cy);
+		float blind = GunClient.flashLeft(pt);
+		if (blind > 0) g.fill(0, 0, w, h, (int) (255 * Math.min(1, blind * 1.8f)) << 24 | 0xFFFFFF);
 		if (mc.options.keyPlayerList.isDown() && mc.gui.screen() == null) TabList.draw(g, mc);
 	}
 
@@ -93,6 +97,7 @@ public final class GunHud implements net.fabricmc.fabric.api.client.rendering.v1
 		g.fill(w - 10, y, w - 8, y + 42, Ui.GOLD);
 		Ui.icon(g, stack, x + 5, y + 5, 2.4f);
 		Ui.text(g, Ui.name(stack), w - 16, y + 5, .85f, Ui.GRAY, 2);
+		Ui.text(g, GunClient.modeName(), w - 22 - Ui.font().width(Ui.name(stack)) * .85f, y + 6, .65f, Ui.GOLD, 2);
 		boolean low = ammo * 4 <= item.magSize(stack);
 		String r = "/ " + reserve;
 		int rw = Ui.font().width(r);
@@ -100,6 +105,24 @@ public final class GunHud implements net.fabricmc.fabric.api.client.rendering.v1
 		Ui.text(g, "" + ammo, w - 20 - rw, y + 15, 2.4f, low ? Ui.RED : Ui.WHITE, 2);
 		if (ammo == 0 && reserve == 0) Ui.text(g, "SIN MUNICIÓN", g.guiWidth() / 2f, g.guiHeight() / 2f + 28, .9f, Ui.RED, 1);
 		else if (low && GunClient.reloadStart < 0 && reserve > 0) Ui.text(g, "[" + GunClient.RELOAD.getTranslatedKeyMessage().getString() + "] recargar", g.guiWidth() / 2f, g.guiHeight() / 2f + 28, .8f, 0xC0FFFFFF, 1);
+	}
+
+	/** Resumen de la partida: el mejor arriba y una fila por jugador. */
+	private void summary(GuiGraphicsExtractor g, LocalPlayer p, int cx, int cy) {
+		var s = GunClient.summary;
+		int n = Math.min(8, s.rows().size()), w = 290, h = 62 + n * 14, x = cx - w / 2, y = Math.max(24, cy - h / 2);
+		g.fill(x, y, x + w, y + h, 0xF0161A21); g.fill(x, y, x + w, y + 2, Ui.GOLD);
+		Ui.text(g, s.title().toUpperCase(), cx, y + 9, 1.3f, Ui.GOLD, 1);
+		if (n > 0) Ui.text(g, "Mejor jugador: " + s.rows().getFirst().name(), cx, y + 25, .9f, Ui.WHITE, 1);
+		String[] head = {"BAJAS", "MUERTES", "DAÑO", "PRECISIÓN", "CABEZA"};
+		for (int i = 0; i < 5; i++) Ui.text(g, head[i], x + 122 + i * 39, y + 41, .6f, Ui.GRAY, 1);
+		for (int r = 0; r < n; r++) {
+			var q = s.rows().get(r); int ry = y + 51 + r * 14, c = q.name().equals(p.getScoreboardName()) ? Ui.GOLD : Ui.WHITE;
+			if (r % 2 == 0) g.fill(x + 6, ry - 2, x + w - 6, ry + 11, 0x30FFFFFF);
+			Ui.text(g, Ui.fit(q.name(), 86), x + 11, ry, c);
+			String[] v = {"" + q.kills(), "" + q.deaths(), "" + q.damage(), q.accuracy() + "%", "" + q.heads()};
+			for (int i = 0; i < 5; i++) Ui.text(g, v[i], x + 122 + i * 39, ry, 1, c, 1);
+		}
 	}
 
 	private void hitMark(GuiGraphicsExtractor g, int cx, int cy) {
@@ -131,7 +154,7 @@ public final class GunHud implements net.fabricmc.fabric.api.client.rendering.v1
 			if (on) g.fill(x, y + 20, x + 22, y + 21, Ui.GOLD);
 			if (!s.isEmpty()) Ui.icon(g, s, x + 2, y + 1 - (on ? 1 : 0), 1.15f);
 			Ui.text(g, "" + (i + 1), x + 2, y + (on ? -1 : 1), .6f, on ? Ui.GOLD : Ui.GRAY, 0);
-			if (s.getCount() > 1) Ui.text(g, "" + s.getCount(), x + 21, y + 13, .75f, Ui.WHITE, 2);
+			if (s.getCount() > 1 || i > 5) Ui.text(g, "" + s.getCount(), x + 21, y + 13, .75f, Ui.WHITE, 2);
 			x += 24;
 		}
 	}
@@ -145,6 +168,7 @@ public final class GunHud implements net.fabricmc.fabric.api.client.rendering.v1
 		Vec3 eye = p.getEyePosition(pt), look = p.getViewVector(pt);
 		ItemEntity best = null; double dot = .97; target = null;
 		for (ItemEntity e : mc.level.getEntitiesOfClass(ItemEntity.class, p.getBoundingBox().inflate(7))) {
+			if (e.getItem().has(Armas.LIVE)) continue;
 			double d = e.position().add(0, .25, 0).subtract(eye).normalize().dot(look);
 			if (d > dot && p.hasLineOfSight(e)) { dot = d; best = e; }
 		}

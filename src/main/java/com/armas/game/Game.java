@@ -4,6 +4,7 @@ import com.armas.Armas;
 import com.armas.GunItem;
 import com.armas.Inv;
 import com.armas.Net;
+import com.armas.Stats;
 import com.armas.Combat;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -81,6 +82,12 @@ public abstract class Game {
 		time(6000);
 	}
 
+	private static final List<ServerPlayer> ARRIVED = new ArrayList<>();
+	private static void arrivals() {
+		if (current == null || ARRIVED.isEmpty()) return;
+		var now = List.copyOf(ARRIVED); ARRIVED.clear();
+		for (ServerPlayer p : now) if (!p.hasDisconnected()) { current.hideName(p); current.join(p); }
+	}
 	abstract void join(ServerPlayer p);
 	abstract void leave(ServerPlayer p);
 	abstract void spawn(ServerPlayer p);
@@ -88,6 +95,23 @@ public abstract class Game {
 	abstract void tick();
 	boolean allowDamage(ServerPlayer p, ServerPlayer attacker) { return true; }
 	void damaged(LivingEntity victim, ServerPlayer attacker) {}
+	/** false para dejarlo derribado en vez de muerto. */
+	boolean mayDie(ServerPlayer p) { return true; }
+	/** Si ahora mismo puede disparar, golpear y lanzar. */
+	public boolean canFight(ServerPlayer p) { return true; }
+
+	/** Muestra el resumen a todos y pone las cuentas a cero. */
+	void summary(String title) {
+		var rows = server.getPlayerList().getPlayers().stream().map(p -> { int[] v = Stats.of(p); return new Net.Row(p.getScoreboardName(), v[Stats.KILLS], v[Stats.DEATHS], v[Stats.DAMAGE], v[Stats.SHOTS] == 0 ? 0 : Math.min(100, v[Stats.HITS] * 100 / v[Stats.SHOTS]), v[Stats.HEADS]); })
+			.sorted(java.util.Comparator.<Net.Row>comparingInt(q -> -q.kills()).thenComparingInt(q -> -q.damage())).limit(40).toList();
+		for (ServerPlayer p : server.getPlayerList().getPlayers()) if (ServerPlayNetworking.canSend(p, Net.Summary.TYPE)) ServerPlayNetworking.send(p, new Net.Summary(title, rows));
+		Stats.clear();
+	}
+	/** Objeto común a todos: cuchillo y granadas. */
+	static void extra(ServerPlayer p, String... ids) {
+		p.getInventory().setItem(5, new ItemStack(Armas.ITEMS.get("cuchillo")));
+		for (int i = 0; i < ids.length; i++) p.getInventory().setItem(6 + i, new ItemStack(Armas.ITEMS.get(ids[i])));
+	}
 	/** El jugador acaba de elegir armas en el menú. */
 	void chosen(ServerPlayer p) {}
 
@@ -126,7 +150,7 @@ public abstract class Game {
 		String mode = next;
 		next = null;
 		current.stop();
-		Combat.clear();
+		Combat.clear(); com.armas.Grenades.clear(); Stats.clear();
 		List<Entity> left = new ArrayList<>();
 		current.level.getAllEntities().forEach(e -> { if (!(e instanceof Player) && !(e instanceof ItemFrame)) left.add(e); });
 		left.forEach(e -> e.discard());
@@ -170,11 +194,14 @@ public abstract class Game {
 		});
 		ServerLifecycleEvents.SERVER_STOPPED.register(s -> { current = null; next = null; MAPS.clear(); LOADOUTS.clear(); });
 		ServerTickEvents.END_SERVER_TICK.register(s -> { if (current != null) { if (next != null) applyChange(s); current.upkeep(); current.tick(); } });
-		ServerPlayConnectionEvents.JOIN.register((h, sender, s) -> { if (current != null) { current.hideName(h.player); current.join(h.player); } });
+		ServerPlayConnectionEvents.JOIN.register((h, sender, s) -> ARRIVED.add(h.player));
+		// Un tick después: si se le mueve al mapa durante la conexión, los demás aún no tienen sus datos y no le ven
+		ServerTickEvents.START_SERVER_TICK.register(s -> arrivals());
 		ServerPlayConnectionEvents.DISCONNECT.register((h, s) -> { if (current != null) { current.hasMap.remove(h.player.getUUID()); current.pings.remove(h.player.getUUID()); current.leave(h.player); } });
 		ServerPlayerEvents.AFTER_RESPAWN.register((old, p, alive) -> { if (current != null) current.spawn(p); });
-		ServerLivingEntityEvents.AFTER_DEATH.register((e, src) -> { if (current != null) { if (e instanceof ServerPlayer v) current.feed(v, src); current.death(e, player(src)); } });
+		ServerLivingEntityEvents.AFTER_DEATH.register((e, src) -> { if (current != null) { if (e instanceof ServerPlayer v) { current.feed(v, src); Stats.add(v, Stats.DEATHS, 1); } if (player(src) != null && player(src) != e) Stats.add(player(src), Stats.KILLS, 1); current.death(e, player(src)); } });
 		ServerLivingEntityEvents.AFTER_DAMAGE.register((e, src, base, taken, blocked) -> { if (current == null) return; current.damaged(e, player(src)); if (e instanceof ServerPlayer p && src.getEntity() != null && ServerPlayNetworking.canSend(p, Net.Hurt.TYPE)) ServerPlayNetworking.send(p, new Net.Hurt(src.getEntity().getX(), src.getEntity().getZ())); });
+		ServerLivingEntityEvents.ALLOW_DEATH.register((e, src, amount) -> current == null || !(e instanceof ServerPlayer p) || current.mayDie(p));
 		ServerLivingEntityEvents.ALLOW_DAMAGE.register((e, src, amount) -> {
 			if (current == null || !(e instanceof ServerPlayer p)) return true;
 			if (p.tickCount < 40 || !current.allowDamage(p, player(src))) return false; // 2 s de protección al aparecer
@@ -194,9 +221,8 @@ public abstract class Game {
 
 	private void feed(ServerPlayer victim, DamageSource src) {
 		Entity by = src.getEntity();
-		boolean shot = src.is(Combat.BULLET) && by instanceof ServerPlayer k && k.getMainHandItem().getItem() instanceof GunItem;
 		String killer = by == null || by == victim ? "" : by instanceof ServerPlayer k ? k.getScoreboardName() : by.getDisplayName().getString();
-		var msg = new Net.Kill(killer, victim.getScoreboardName(), shot ? ((GunItem) ((ServerPlayer) by).getMainHandItem().getItem()).stats.id() : "", shot && Combat.lastHead);
+		var msg = new Net.Kill(killer, victim.getScoreboardName(), Combat.weapon, src.is(Combat.BULLET) && Combat.lastHead);
 		for (ServerPlayer p : server.getPlayerList().getPlayers()) if (ServerPlayNetworking.canSend(p, Net.Kill.TYPE)) ServerPlayNetworking.send(p, msg);
 	}
 

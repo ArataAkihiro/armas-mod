@@ -20,6 +20,46 @@ public final class GunClient {
 	static final KeyMapping EQUIP = KeyMappingHelper.registerKeyMapping(new KeyMapping("key.armas.equip", InputConstants.KEY_B, CATEGORY));
 	static final KeyMapping MODE = KeyMappingHelper.registerKeyMapping(new KeyMapping("key.armas.modes", InputConstants.KEY_N, CATEGORY)); // otro nombre: así no hereda la M guardada en las opciones
 	static final KeyMapping MAP = KeyMappingHelper.registerKeyMapping(new KeyMapping("key.armas.map", InputConstants.KEY_M, CATEGORY));
+	static final KeyMapping THROW = KeyMappingHelper.registerKeyMapping(new KeyMapping("key.armas.throw", InputConstants.KEY_G, CATEGORY));
+	static final KeyMapping MELEE = KeyMappingHelper.registerKeyMapping(new KeyMapping("key.armas.melee", InputConstants.KEY_V, CATEGORY));
+	static final KeyMapping FIRE_MODE = KeyMappingHelper.registerKeyMapping(new KeyMapping("key.armas.fire_mode", InputConstants.KEY_X, CATEGORY));
+
+	static final KeyMapping GUIDE = KeyMappingHelper.registerKeyMapping(new KeyMapping("key.armas.guide", InputConstants.KEY_H, CATEGORY));
+
+	// ---- modos de disparo ----
+	static boolean hasModes(com.armas.GunStats s) { return modes(s).size() > 1; }
+	private static final int AUTO = 0, BURST = 1, SINGLE = 2;
+	private static final String[] MODES = {"AUTO", "RÁFAGA", "TIRO A TIRO"};
+	private static final java.util.Map<String, Integer> CHOSEN = new java.util.HashMap<>();
+	private static int burst;
+	private static List<Integer> modes(com.armas.GunStats s) {
+		if (s.id().equals("m16a4") || s.id().equals("mk47")) return List.of(SINGLE, BURST);
+		if (!s.auto()) return List.of(SINGLE);
+		return s.cls().equals("ar") || s.cls().equals("smg") ? List.of(AUTO, BURST, SINGLE) : List.of(AUTO, SINGLE);
+	}
+	private static int mode(com.armas.GunStats s) { return CHOSEN.getOrDefault(s.id(), modes(s).getFirst()); }
+	/** Texto para el marcador de munición. */
+	public static String modeName() { return gun().isEmpty() ? "" : MODES[mode(((GunItem) gun().getItem()).stats)]; }
+
+	// ---- destello, resumen y derribado ----
+	static int flashUntil, flashTicks;
+	static Net.Summary summary; static long summaryAt;
+	static void flash(int n) { flashTicks = Math.max(1, n); flashUntil = ticks + n; }
+	static void summary(Net.Summary s) { summary = s; summaryAt = System.currentTimeMillis(); }
+	public static boolean summaryShown() { return summary != null && System.currentTimeMillis() - summaryAt < 11000; }
+	public static float flashLeft(float pt) { return Math.clamp((flashUntil - ticks - pt) / flashTicks, 0, 1); }
+	static boolean downed() { var p = Minecraft.getInstance().player; return p != null && p.getAttributeBaseValue(net.minecraft.world.entity.ai.attributes.Attributes.MOVEMENT_SPEED) < .04; }
+
+	static void hand(boolean grenade) {
+		var p = Minecraft.getInstance().player;
+		if (p == null || p.isSpectator() || !p.isAlive() || downed()) return;
+		boolean has = false;
+		for (int i = 5; i < 9; i++) has |= grenade ? p.getInventory().getItem(i).getItem() instanceof com.armas.ThrowItem : p.getInventory().getItem(i).getItem() instanceof com.armas.MeleeItem;
+		if (!has) return;
+		p.swing(net.minecraft.world.InteractionHand.MAIN_HAND, net.minecraft.world.item.component.SwingAnimation.DEFAULT, true);
+		ClientPlayNetworking.send(new Net.Hand(grenade));
+	}
+
 	static float ads, oAds, kick, oKick;
 	static int reloadStart = -1, reloadTicks, ticks, hitUntil, hitKind;
 	static Net.Board board = new Net.Board("", List.of());
@@ -74,15 +114,19 @@ public final class GunClient {
 		while (EQUIP.consumeClick()) if (mc.player != null && !mc.player.isSpectator() && mc.gui.screen() == null) mc.gui.setScreen(new WeaponScreen());
 		while (MAP.consumeClick()) if (mc.player != null && mc.gui.screen() == null && MapView.map != null) mc.gui.setScreen(new MapScreen());
 		while (MODE.consumeClick()) if (mc.gui.screen() == null && ModeScreen.canOpen(mc)) mc.gui.setScreen(new ModeScreen());
+		boolean play = mc.gui.screen() == null;
+		while (GUIDE.consumeClick()) if (play && mc.player != null) KeyGuide.toggle();
+		while (THROW.consumeClick()) if (play) { reloadStart = -1; hand(true); }
+		while (MELEE.consumeClick()) if (play) { reloadStart = -1; hand(false); }
 		boolean click = clicked;
 		clicked = false;
 		oAds = ads; oKick = kick; kick *= .55f;
 		ItemStack stack = gun();
 		if (mc.player == null || stack.isEmpty()) { ads = 0; reloadStart = -1; wasDown = mc.options.keyAttack.isDown(); last = ItemStack.EMPTY; return; }
-		if (last.getItem() != stack.getItem()) { reloadStart = -1; next = ticks + 6; }
+		if (last.getItem() != stack.getItem()) { reloadStart = -1; next = ticks + 6; burst = 0; }
 		last = stack;
 		GunItem item = (GunItem) stack.getItem();
-		boolean input = mc.gui.screen() == null && mc.player.isAlive();
+		boolean input = mc.gui.screen() == null && mc.player.isAlive() && !downed();
 		if (reloadStart >= 0 && ticks - reloadStart > reloadTicks + 2) reloadStart = -1;
 		boolean aim = input && mc.options.keyUse.isDown() && reloadStart < 0 && !mc.player.isSprinting();
 		if (input && mc.options.keyUse.isDown()) mc.player.setSprinting(false);
@@ -91,16 +135,20 @@ public final class GunClient {
 		boolean down = input && (click || mc.options.keyAttack.isDown());
 		if (click) wasDown = false;
 		while (RELOAD.consumeClick()) reload(stack, item);
+		while (FIRE_MODE.consumeClick()) { var all = modes(item.stats); if (all.size() > 1) { CHOSEN.put(item.stats.id(), all.get((all.indexOf(mode(item.stats)) + 1) % all.size())); burst = 0; mc.player.playSound(com.armas.Sounds.get("empty"), .5f, 1.6f); } }
+		int mode = mode(item.stats);
+		if (!input || reloadStart >= 0 || GunItem.ammo(stack) <= 0) burst = 0; else if (mode == BURST && down && !wasDown && burst == 0) burst = 3;
 		if (down && GunItem.ammo(stack) <= 0 && reloadStart < 0) {
 			if (!wasDown) mc.player.playSound(com.armas.Sounds.get("empty"), .7f, 1);
 			reload(stack, item); // también con el gatillo apretado
-		} else if (down && reloadStart < 0 && (item.stats.auto() || !wasDown)) {
+		} else if (reloadStart < 0 && (mode == BURST ? burst > 0 : down && (mode == AUTO || !wasDown))) {
 			int budget = GunItem.ammo(stack);
 			next = Math.max(next, ticks);
 			while (next < ticks + 1 && budget-- > 0) {
 				shoot(mc, stack, item);
 				next += item.stats.interval() * 20;
-				if (!item.stats.auto()) break;
+				if (mode == SINGLE) break;
+				if (mode == BURST && --burst == 0) { next += 3; break; }
 			}
 		}
 		wasDown = down;

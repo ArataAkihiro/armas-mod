@@ -22,6 +22,7 @@ import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.entity.EntitySpawnReason;
 import net.minecraft.world.entity.EntityTypes;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.ai.attributes.Attribute;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.decoration.ItemFrame;
@@ -43,9 +44,9 @@ public final class Zombies extends Game {
 	private final Set<String> open = new HashSet<>(), opened = new HashSet<>();
 	/** Reparaciones pagadas por ronda, para que no se puedan fabricar puntos. */
 	private final Map<UUID, Integer> repairs = new HashMap<>();
-	private final List<Zombie> alive = new ArrayList<>();
+	private final List<Mob> alive = new ArrayList<>();
 	private int round, toSpawn, nextRoundAt = -1, restartAt = -1;
-	private boolean bossPending;
+	private boolean bossPending, dogs;
 
 	Zombies(MinecraftServer server) {
 		super(server, "zombies");
@@ -57,9 +58,9 @@ public final class Zombies extends Game {
 	// Consultas para las pruebas
 	public int round() { return round; }
 	public int points(ServerPlayer p) { return points.getOrDefault(p.getUUID(), 0); }
-	public List<Zombie> alive() { return alive; }
+	public List<Mob> alive() { return alive; }
 	public Set<String> openCells() { return open; }
-	public void addPoints(ServerPlayer p, int n) { points.merge(p.getUUID(), n, Integer::sum); board(); }
+	public void addPoints(ServerPlayer p, int n) { if (n > 0 && server.getTickCount() < doubleUntil) n *= 2; points.merge(p.getUUID(), n, Integer::sum); board(); }
 
 	private final List<ItemFrame> frames = new ArrayList<>();
 	private void clearFrames() {
@@ -120,6 +121,8 @@ public final class Zombies extends Game {
 		});
 		redraw();
 		open.clear(); opened.clear(); open.add(map.start.id);
+		drops.forEach(d -> d.e.discard()); drops.clear(); spits.clear(); instaUntil = doubleUntil = 0; Combat.bonus = 1;
+		power = false; parts = 0; rescueAt = -1; ko.clear();
 		perks.clear(); down.clear();
 		round = 0; toSpawn = 0; restartAt = -1; bossPending = false;
 		nextRoundAt = server.getTickCount() + 200;
@@ -136,7 +139,7 @@ public final class Zombies extends Game {
 
 	@Override boolean showNames() { return true; }
 
-	@Override void leave(ServerPlayer p) { down.remove(p.getUUID()); }
+	@Override void leave(ServerPlayer p) { down.remove(p.getUUID()); ko.remove(p.getUUID()); }
 
 	@Override void spawn(ServerPlayer p) {
 		boolean out = down.contains(p.getUUID());
@@ -146,7 +149,7 @@ public final class Zombies extends Game {
 		put(p, at.x, at.y, at.z);
 		applyPerks(p);
 		p.setHealth(p.getMaxHealth());
-		if (!out && guns(p) == 0) give(p, "p1911");
+		if (!out && guns(p) == 0) { extra(p); grenades(p); p.getInventory().getItem(6).setCount(2); give(p, "p1911"); }
 	}
 
 	private List<ServerPlayer> fighting() { return server.getPlayerList().getPlayers().stream().filter(p -> p.isAlive() && !p.isSpectator() && !down.contains(p.getUUID())).toList(); }
@@ -168,8 +171,11 @@ public final class Zombies extends Game {
 	private boolean owns(ServerPlayer p, String id) { for (int i = 0; i < 9; i++) if (p.getInventory().getItem(i).is(Armas.ITEMS.get(id))) return true; return false; }
 	private int cost(ServerPlayer p, Station s) { return s.kind().equals("arma") && owns(p, s.arg()) ? s.cost() / 2 : s.kind().equals("mejora") ? s.cost() * (1 + p.getMainHandItem().getOrDefault(Armas.POWER, 0)) : s.cost(); }
 
+	private static final Set<String> NEEDS_POWER = Set.of("mejora", "vida", "velocidad", "medico");
 	private String label(ServerPlayer p, Station s) {
+		if (!power && NEEDS_POWER.contains(s.kind())) return "Sin energía (" + switch (s.kind()) { case "mejora" -> "mejorar arma"; case "vida" -> "más vida"; case "velocidad" -> "correr más"; default -> "curación rápida"; } + ")";
 		return switch (s.kind()) {
+			case "energia" -> power ? "Energía encendida" : "Encender la energía"; case "pieza" -> "Coger pieza de radio"; case "radio" -> "Radio: " + goal();
 			case "puerta" -> "Abrir puerta"; case "barricada" -> "Reparar barricada"; case "caja" -> "Caja misteriosa: arma al azar"; case "mejora" -> "Mejorar arma (+75% de daño)"; case "accesorios" -> "Accesorios al azar para tu arma"; case "municion" -> "Munición para tus armas";
 			case "vida" -> "Ventaja: 10 corazones más"; case "velocidad" -> "Ventaja: correr más"; case "medico" -> "Ventaja: curación rápida";
 			default -> (owns(p, s.arg()) ? "Munición de " : "") + Armas.ITEMS.get(s.arg()).getName(new ItemStack(Armas.ITEMS.get(s.arg()))).getString();
@@ -188,6 +194,8 @@ public final class Zombies extends Game {
 			if (n > 0) { int paid = repairs.merge(p.getUUID(), 1, Integer::sum); if (paid <= 8) addPoints(p, 10); say(p, "Barricada reparada", SoundEvents.WOOD_PLACE); }
 			return true;
 		}
+		if (objective(p, s)) return true;
+		if (!power && NEEDS_POWER.contains(s.kind())) { say(p, "Sin energía: hay que encenderla", SoundEvents.VILLAGER_NO); return true; }
 		int cost = cost(p, s);
 		ItemStack held = p.getMainHandItem();
 		if (points(p) < cost) { say(p, "Te faltan " + (cost - points(p)) + " puntos", SoundEvents.VILLAGER_NO); return true; }
@@ -216,18 +224,146 @@ public final class Zombies extends Game {
 	private static void attr(LivingEntity e, Holder<Attribute> a, double v) { var i = e.getAttribute(a); if (i != null) i.setBaseValue(v); }
 
 	// ---- combate ----
-	@Override boolean allowDamage(ServerPlayer p, ServerPlayer attacker) { return attacker == null && restartAt < 0; }
-	@Override void damaged(LivingEntity victim, ServerPlayer attacker) { if (attacker != null && victim instanceof Zombie) addPoints(attacker, 10); }
+	@Override boolean allowDamage(ServerPlayer p, ServerPlayer attacker) { return attacker == null && restartAt < 0 && !ko.containsKey(p.getUUID()); }
+	@Override void damaged(LivingEntity victim, ServerPlayer attacker) { if (attacker != null && victim instanceof Mob) addPoints(attacker, 10); }
 
 	@Override void death(LivingEntity victim, ServerPlayer killer) {
-		if (victim instanceof Zombie z && alive.remove(z)) { if (killer != null) addPoints(killer, Combat.lastHead ? 100 : 60); else board(); }
+		if (victim instanceof Mob z && alive.remove(z)) {
+			if (is(z, "Explosivo")) com.armas.Grenades.blast(level, z.position().add(0, 1, 0), 4, 14, z, "");
+			if (killer != null && server.getTickCount() - lastDrop > 400 && rnd.nextInt(18) == 0) { lastDrop = server.getTickCount(); drop(new String[] {"municion", "instantanea", "dobles", "bomba"}[rnd.nextInt(4)], z.position()); }
+			if (killer != null) addPoints(killer, Combat.lastHead ? 100 : 60); else board(); }
 		if (victim instanceof ServerPlayer p && restartAt < 0) {
 			down.add(p.getUUID());
 			for (ServerPlayer o : server.getPlayerList().getPlayers()) o.sendSystemMessage(Component.literal(p.getScoreboardName() + " ha caído. Volverá si superáis la ronda."));
 			if (fighting().isEmpty()) {
 				for (ServerPlayer o : server.getPlayerList().getPlayers()) title(o, "Fin de la partida", "Habéis llegado a la ronda " + round);
-				restartAt = server.getTickCount() + 200;
+				summary("Ronda " + round);
+				restartAt = server.getTickCount() + 260;
 			}
+		}
+	}
+
+	// ---- derribados ----
+	private static final class Down { int left = 700, help; }
+	private final Map<UUID, Down> ko = new HashMap<>();
+	private final Set<UUID> dying = new HashSet<>();
+	private List<ServerPlayer> standing() { return fighting().stream().filter(p -> !ko.containsKey(p.getUUID())).toList(); }
+	public boolean isDown(ServerPlayer p) { return ko.containsKey(p.getUUID()); }
+	@Override public boolean canFight(ServerPlayer p) { return !ko.containsKey(p.getUUID()); }
+
+	@Override boolean mayDie(ServerPlayer p) {
+		if (restartAt >= 0 || dying.contains(p.getUUID()) || down.contains(p.getUUID()) || standing().stream().noneMatch(o -> o != p)) return true;
+		p.setHealth(1);
+		if (ko.putIfAbsent(p.getUUID(), new Down()) == null) {
+			attr(p, Attributes.MOVEMENT_SPEED, .02); p.setGlowingTag(true);
+			title(p, "Derribado", "Un compañero puede reanimarte");
+			for (ServerPlayer o : server.getPlayerList().getPlayers()) if (o != p) o.sendSystemMessage(Component.literal(p.getScoreboardName() + " ha caído. Agáchate a su lado para reanimar."));
+		}
+		return false;
+	}
+	private void up(ServerPlayer p, float health) { ko.remove(p.getUUID()); p.setGlowingTag(false); applyPerks(p); p.setHealth(health); }
+	private void downed() {
+		for (ServerPlayer p : List.copyOf(server.getPlayerList().getPlayers())) {
+			Down d = ko.get(p.getUUID());
+			if (d == null) continue;
+			ServerPlayer helper = standing().stream().filter(o -> o.isCrouching() && o.distanceTo(p) < 2.4).findFirst().orElse(null);
+			if (helper != null) {
+				if (++d.help >= 70) { up(p, p.getMaxHealth() / 2); title(p, "", "Te han reanimado"); level.playSound(null, p.blockPosition(), SoundEvents.TOTEM_USE, SoundSource.PLAYERS, .5f, 1.4f); addPoints(helper, 100); continue; }
+				if (d.help % 5 == 0) { String bar = "Reanimando " + d.help * 100 / 70 + "%"; helper.sendOverlayMessage(Component.literal(bar)); p.sendOverlayMessage(Component.literal(bar)); }
+			} else {
+				d.help = 0;
+				if (server.getTickCount() % 8 == 0) for (ServerPlayer o : standing()) if (o.distanceTo(p) < 2.6) o.sendOverlayMessage(Component.literal("Agáchate para reanimar a " + p.getScoreboardName()));
+				if (d.left % 20 == 0) p.sendOverlayMessage(Component.literal("Derribado · te quedan " + d.left / 20 + " s"));
+				if (--d.left <= 0 || standing().isEmpty()) bleed(p);
+			}
+		}
+	}
+	private void bleed(ServerPlayer p) { ko.remove(p.getUUID()); p.setGlowingTag(false); dying.add(p.getUUID()); try { p.kill(level); } finally { dying.remove(p.getUUID()); } }
+
+	// ---- potenciadores ----
+	private record Drop(net.minecraft.world.entity.item.ItemEntity e, String kind, int until) {}
+	private final List<Drop> drops = new ArrayList<>();
+	private int instaUntil, doubleUntil, lastDrop;
+	public int boosts() { return drops.size(); }
+	public void drop(String kind, Vec3 at) {
+		var item = switch (kind) { case "municion" -> Armas.ITEMS.get("ammo_762"); case "instantanea" -> net.minecraft.world.item.Items.SKELETON_SKULL; case "dobles" -> net.minecraft.world.item.Items.GOLD_INGOT; default -> net.minecraft.world.item.Items.NETHER_STAR; };
+		ItemStack s = new ItemStack(item);
+		s.set(Armas.LIVE, true);
+		var e = new net.minecraft.world.entity.item.ItemEntity(level, at.x, at.y + .4, at.z, s, 0, .1, 0);
+		e.setNeverPickUp(); e.setGlowingTag(true); e.setCustomName(Component.literal(boost(kind))); e.setCustomNameVisible(true);
+		level.addFreshEntity(e);
+		drops.add(new Drop(e, kind, server.getTickCount() + 500));
+	}
+	private static String boost(String k) { return switch (k) { case "municion" -> "Munición máxima"; case "instantanea" -> "Baja instantánea"; case "dobles" -> "Puntos dobles"; default -> "Bomba"; }; }
+	private void boosts(List<ServerPlayer> players, int now) {
+		for (Drop d : List.copyOf(drops)) {
+			boolean got = players.stream().anyMatch(p -> p.distanceTo(d.e) < 1.7);
+			if (!got && now < d.until && d.e.isAlive()) continue;
+			drops.remove(d); d.e.discard();
+			if (!got) continue;
+			for (ServerPlayer p : server.getPlayerList().getPlayers()) { title(p, "", boost(d.kind)); level.playSound(null, p.blockPosition(), SoundEvents.BEACON_ACTIVATE, SoundSource.PLAYERS, .8f, 1.5f); }
+			switch (d.kind) {
+				case "municion" -> { for (ServerPlayer p : players) { for (int i = 0; i < 3; i++) if (p.getInventory().getItem(i).getItem() instanceof GunItem g) { ammo(p, p.getInventory().getItem(i)); p.getInventory().getItem(i).set(Armas.AMMO, g.magSize(p.getInventory().getItem(i))); } grenades(p); } }
+				case "instantanea" -> { instaUntil = now + 500; Combat.bonus = 60; }
+				case "dobles" -> doubleUntil = now + 500;
+				default -> { for (Mob z : List.copyOf(alive)) if (z.getMaxHealth() < 600) z.kill(level); for (ServerPlayer p : players) addPoints(p, 300); }
+			}
+		}
+		if (instaUntil > 0 && now >= instaUntil) { instaUntil = 0; Combat.bonus = 1; }
+	}
+	private static void grenades(ServerPlayer p) { ItemStack g = p.getInventory().getItem(6); if (g.isEmpty() || g.is(Armas.ITEMS.get("granada"))) p.getInventory().setItem(6, new ItemStack(Armas.ITEMS.get("granada"), 3)); }
+
+	// ---- objetivo: energía, tres piezas y rescate ----
+	private boolean power;
+	private int parts, rescueAt = -1;
+	public String goal() {
+		if (rescueAt >= 0) return "Resistid: " + Math.max(0, (rescueAt - server.getTickCount()) / 20) + " s";
+		return !power ? "Encended la energía" : parts < 3 ? "Piezas de radio: " + parts + " de 3" : "Usad la radio del inicio";
+	}
+	private boolean objective(ServerPlayer p, Station s) {
+		switch (s.kind()) {
+			case "energia" -> { if (power) return true; power = true; news("Energía encendida: ya funcionan las ventajas y las mejoras"); }
+			case "pieza" -> { parts++; map.take(s); news("Pieza de radio: " + parts + " de 3"); }
+			case "radio" -> {
+				if (rescueAt >= 0) return true;
+				if (!power || parts < 3) { say(p, "Falta: " + (power ? "" : "energía") + (!power && parts < 3 ? " y " : "") + (parts < 3 ? 3 - parts + " piezas" : ""), SoundEvents.VILLAGER_NO); return true; }
+				rescueAt = server.getTickCount() + 90 * 20; news("¡Rescate en camino! Aguantad 90 segundos");
+			}
+			default -> { return false; }
+		}
+		addPoints(p, 200); board();
+		return true;
+	}
+	private void news(String s) { for (ServerPlayer o : server.getPlayerList().getPlayers()) { title(o, "", s); level.playSound(null, o.blockPosition(), SoundEvents.BEACON_POWER_SELECT, SoundSource.PLAYERS, .8f, 1); } }
+	private void win() {
+		for (ServerPlayer o : server.getPlayerList().getPlayers()) title(o, "¡Rescatados!", "Habéis escapado en la ronda " + round);
+		rescueAt = -1; summary("Rescatados en la ronda " + round);
+		alive.forEach(z -> z.discard()); alive.clear(); restartAt = server.getTickCount() + 260;
+	}
+	/** Para las pruebas. */
+	public void soon() { rescueAt = server.getTickCount() + 20; }
+
+	// ---- escupidores y explosivos ----
+	private record Spit(Vec3 from, Vec3 to, int at, Mob by) {}
+	private final List<Spit> spits = new ArrayList<>();
+	private static boolean is(Mob z, String name) { return z.getCustomName() != null && z.getCustomName().getString().equals(name); }
+	private void specials(List<ServerPlayer> players, int now) {
+		for (Mob z : List.copyOf(alive)) {
+			if (is(z, "Explosivo") && players.stream().anyMatch(p -> p.distanceTo(z) < 1.9)) { z.kill(level); continue; }
+			if (!is(z, "Escupidor") || (now + z.getId()) % 55 != 0) continue;
+			ServerPlayer p = players.stream().filter(o -> o.distanceTo(z) < 18 && z.hasLineOfSight(o)).min(java.util.Comparator.comparingDouble(o -> o.distanceTo(z))).orElse(null);
+			if (p == null) continue;
+			spits.add(new Spit(z.getEyePosition(), p.position(), now, z));
+			level.playSound(null, z.blockPosition(), SoundEvents.LLAMA_SPIT, SoundSource.HOSTILE, 1.5f, .7f);
+		}
+		for (Spit q : List.copyOf(spits)) {
+			double k = (now - q.at) / 18.0;
+			Vec3 v = q.from.lerp(q.to, Math.min(1, k)).add(0, Math.sin(Math.min(1, k) * Math.PI) * 1.6, 0);
+			level.sendParticles(net.minecraft.core.particles.ParticleTypes.ITEM_SLIME, v.x, v.y, v.z, 5, .1, .1, .1, 0);
+			if (k < 1) continue;
+			spits.remove(q);
+			level.sendParticles(net.minecraft.core.particles.ParticleTypes.SNEEZE, v.x, v.y + .2, v.z, 24, .8, .2, .8, .02);
+			for (ServerPlayer p : players) if (p.position().distanceTo(q.to) < 1.8) p.hurtServer(level, level.damageSources().mobAttack(q.by), 4 + round * .2f);
 		}
 	}
 
@@ -237,8 +373,10 @@ public final class Zombies extends Game {
 		int players = Math.max(1, fighting().size());
 		toSpawn = 5 + round * 3 + (players - 1) * (2 + round);
 		bossPending = round % 10 == 0;
+		dogs = round % 5 == 0 && !bossPending;
+		for (ServerPlayer p : fighting()) { ItemStack g = p.getInventory().getItem(6); if (g.isEmpty()) p.getInventory().setItem(6, new ItemStack(Armas.ITEMS.get("granada"), 1)); else if (g.is(Armas.ITEMS.get("granada")) && g.getCount() < 3) g.grow(1); }
 		nextRoundAt = -1;
-		for (ServerPlayer p : server.getPlayerList().getPlayers()) title(p, "Ronda " + round, bossPending ? "Se acerca algo enorme" : "");
+		for (ServerPlayer p : server.getPlayerList().getPlayers()) title(p, "Ronda " + round, bossPending ? "Se acerca algo enorme" : dogs ? "Se oyen ladridos" : "");
 		board();
 	}
 
@@ -253,18 +391,26 @@ public final class Zombies extends Game {
 		return from.isEmpty() ? start() : from.get(rnd.nextInt(from.size()));
 	}
 
+	private String only = "";
+	/** Para las pruebas: saca un enemigo concreto en un sitio concreto. */
+	public Mob spawn(String kind, Vec3 at) { only = kind; try { spawnZombie(standing()); } finally { only = ""; } Mob z = alive.getLast(); z.teleportTo(at.x, at.y, at.z); return z; }
 	private void spawnZombie(List<ServerPlayer> players) {
-		Zombie z = EntityTypes.ZOMBIE.create(level, EntitySpawnReason.EVENT);
+		int kind = only.isEmpty() ? rnd.nextInt(20) : 10;
+		boolean dog = dogs && !bossPending, spitter = !dog && !bossPending && round >= 4 && kind >= 18, bomb = !dog && !bossPending && round >= 6 && kind >= 16 && kind < 18;
+		if (!only.isEmpty()) { dog = only.equals("perro"); spitter = only.equals("escupidor"); bomb = only.equals("explosivo"); }
+		Mob z = (dog ? EntityTypes.WOLF : spitter ? EntityTypes.DROWNED : bomb ? EntityTypes.HUSK : EntityTypes.ZOMBIE).create(level, EntitySpawnReason.EVENT);
 		if (z == null) return;
 		Vec3 at = spawnPoint(players);
 		z.snapTo(at.x, at.y, at.z, rnd.nextFloat() * 360, 0);
-		z.setBaby(false);
+		if (z instanceof Zombie q) q.setBaby(false);
 		z.setPersistenceRequired();
 		double hp = 12 + round * 4, speed = Math.min(.33, .2 + round * .006 + rnd.nextFloat() * .04), damage = 4 + round * .25, scale = 1;
-		int kind = rnd.nextInt(10);
-		if (bossPending) { bossPending = false; hp *= 25; scale = 1.9; speed = .27; damage *= 2.5; z.setCustomName(Component.literal("Coloso")); z.setCustomNameVisible(true); }
-		else if (round >= 5 && kind == 0) { hp *= 4; scale = 1.3; speed = .2; damage *= 1.5; z.setCustomName(Component.literal("Bruto")); }
-		else if (round >= 3 && kind <= 2) { hp *= .6; speed = .35; scale = .92; z.setCustomName(Component.literal("Corredor")); }
+		if (dog) { hp = 8 + round * 2; speed = .36; damage = 3 + round * .2; }
+		else if (spitter) { speed = .16; z.setCustomName(Component.literal("Escupidor")); }
+		else if (bomb) { speed = .27; scale = 1.1; z.setCustomName(Component.literal("Explosivo")); }
+		else if (bossPending) { bossPending = false; hp *= 25; scale = 1.9; speed = .27; damage *= 2.5; z.setCustomName(Component.literal("Coloso")); z.setCustomNameVisible(true); }
+		else if (round >= 5 && kind <= 1) { hp *= 4; scale = 1.3; speed = .2; damage *= 1.5; z.setCustomName(Component.literal("Bruto")); }
+		else if (round >= 3 && kind <= 5) { hp *= .6; speed = .35; scale = .92; z.setCustomName(Component.literal("Corredor")); }
 		attr(z, Attributes.MAX_HEALTH, Math.min(1000, hp)); attr(z, Attributes.MOVEMENT_SPEED, speed); attr(z, Attributes.ATTACK_DAMAGE, damage);
 		attr(z, Attributes.SCALE, scale); attr(z, Attributes.FOLLOW_RANGE, 64); if (scale > 1) attr(z, Attributes.KNOCKBACK_RESISTANCE, 1);
 		z.setHealth(z.getMaxHealth());
@@ -279,12 +425,15 @@ public final class Zombies extends Game {
 		if (restartAt >= 0) {
 			if (now < restartAt) return;
 			reset();
-			for (ServerPlayer p : all) { points.put(p.getUUID(), 500); p.getInventory().clearContent(); if (p.isAlive()) spawn(p); }
+			for (ServerPlayer p : all) { points.put(p.getUUID(), 500); p.getInventory().clearContent(); p.setGlowingTag(false); if (p.isAlive()) spawn(p); }
 			board();
 			return;
 		}
-		var players = fighting();
+		downed();
+		var players = standing();
 		if (players.isEmpty()) return;
+		boosts(players, now); specials(players, now);
+		if (rescueAt >= 0) { if (now >= rescueAt) { win(); return; } if (toSpawn < 6) toSpawn = 12; if (now % 20 == 0) board(); }
 		if (nextRoundAt >= 0 && now >= nextRoundAt) startRound();
 		if (nextRoundAt >= 0 && now % 20 == 0) board(); // cuenta atrás
 		alive.removeIf(z -> z.isRemoved() || !z.isAlive());
@@ -293,9 +442,10 @@ public final class Zombies extends Game {
 			nextRoundAt = now + BREAK * 20;
 			var back = new HashSet<>(down);
 			down.clear();
+			for (ServerPlayer p : all) if (ko.containsKey(p.getUUID())) up(p, p.getMaxHealth() / 2);
 			for (ServerPlayer p : all) { if (back.contains(p.getUUID()) && p.isAlive()) spawn(p); title(p, "Ronda superada", "Siguiente en " + BREAK + " segundos"); }
 		}
-		if (now % 20 == 0) for (Zombie z : alive) {
+		if (now % 20 == 0) for (Mob z : alive) {
 			ServerPlayer near = players.stream().min(java.util.Comparator.comparingDouble(p -> p.distanceToSqr(z))).orElseThrow();
 			z.setTarget(near);
 			if (near.distanceTo(z) > 45 || z.getY() < Complex.Y - 3) { Vec3 v = spawnPoint(players); z.teleportTo(v.x, v.y, v.z); }
@@ -318,8 +468,17 @@ public final class Zombies extends Game {
 		for (ServerPlayer p : players) if (p.getY() < Complex.Y - 6) p.teleportTo(start().x, Complex.Y, start().z);
 	}
 
+	private List<String> lines() {
+		List<String> out = new ArrayList<>(List.of(goal()));
+		int now = server.getTickCount();
+		if (now < instaUntil) out.add("Baja instantánea: " + (instaUntil - now) / 20 + " s");
+		if (now < doubleUntil) out.add("Puntos dobles: " + (doubleUntil - now) / 20 + " s");
+		server.getPlayerList().getPlayers().stream().limit(8).forEach(p -> out.add(points(p) + "  " + p.getScoreboardName() + (down.contains(p.getUUID()) ? " (caído)" : ko.containsKey(p.getUUID()) ? " (KO)" : "")));
+		return out;
+	}
+
 	private void board() {
 		int left = (nextRoundAt - server.getTickCount() + 19) / 20;
-		sendBoard(nextRoundAt >= 0 ? "RONDA " + (round + 1) + " EN " + Math.max(0, left) + " s" : "ZOMBIES · RONDA " + round, server.getPlayerList().getPlayers().stream().limit(8).map(p -> points(p) + "  " + p.getScoreboardName() + (down.contains(p.getUUID()) ? " (caído)" : "")).toList());
+		sendBoard(nextRoundAt >= 0 ? "RONDA " + (round + 1) + " EN " + Math.max(0, left) + " s" : "ZOMBIES · RONDA " + round, lines());
 	}
 }

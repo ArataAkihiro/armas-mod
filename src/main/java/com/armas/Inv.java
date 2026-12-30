@@ -7,14 +7,16 @@ import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 
-/** Reparto fijo del inventario: 1 y 2 armas principales, 3 pistola, 4 vendas, 5 botiquines, 6 a 9 reservadas; el resto, a la mochila. */
+/** Reparto fijo del inventario: 1 y 2 armas principales, 3 pistola, 4 vendas, 5 botiquines, 6 cuerpo a cuerpo, 7 a 9 granadas; el resto, a la mochila. */
 public final class Inv {
-	private static final int[] MAIN = {0, 1}, SIDE = {2}, BANDAGE = {3}, KIT = {4}, NONE = {};
+	private static final int[] MAIN = {0, 1}, SIDE = {2}, BANDAGE = {3}, KIT = {4}, MELEE = {5}, THROW = {6, 7, 8}, NONE = {};
 
 	/** Casillas propias de un objeto; vacío si va a la mochila. */
 	public static int[] home(ItemStack s) {
 		if (s.getItem() instanceof GunItem g) return g.stats.cls().equals("pistol") ? SIDE : MAIN;
 		if (s.getItem() instanceof HealItem) return s.is(Armas.ITEMS.get("venda")) ? BANDAGE : KIT;
+		if (s.getItem() instanceof MeleeItem) return MELEE;
+		if (s.getItem() instanceof ThrowItem) return THROW;
 		return NONE;
 	}
 	private static boolean isHome(ItemStack s, int slot) { for (int h : home(s)) if (h == slot) return true; return false; }
@@ -22,9 +24,11 @@ public final class Inv {
 	public static boolean owns(Player p, ItemStack s) { for (int i = 0; i < 9; i++) if (p.getInventory().getItem(i).is(s.getItem())) return true; return false; }
 	private static ItemStack worn(Player p, ItemStack s) { return p.getItemBySlot(p.getEquipmentSlotForItem(s)); }
 
+	private static boolean single(ItemStack s) { return s.getItem() instanceof GunItem || s.getItem() instanceof MeleeItem; }
 	/** Si se recoge solo al pasar por encima. Lo usan el servidor y los avisos del cliente. */
 	public static boolean fits(Player p, ItemStack s) {
-		if (s.getItem() instanceof GunItem) return !owns(p, s) && free(p, s) >= 0;
+		if (s.has(Armas.LIVE)) return false;
+		if (single(s)) return !owns(p, s) && free(p, s) >= 0;
 		int level = Armas.armorLevel(s);
 		if (level > 0) { ItemStack w = worn(p, s); return w.isEmpty() || Armas.armorLevel(w) > 0 && Armas.armorLevel(w) < level; }
 		return true;
@@ -58,7 +62,8 @@ public final class Inv {
 	static void take(ServerPlayer p, int id) {
 		if (!p.isAlive() || p.isSpectator() || !(p.level().getEntity(id) instanceof ItemEntity e) || !e.isAlive() || e.distanceTo(p) > 4.5) return;
 		ItemStack s = e.getItem();
-		if (s.getItem() instanceof GunItem) { ItemStack got = s.copy(); e.discard(); drop(p, give(p, got)); }
+		if (s.has(Armas.LIVE)) return;
+		if (single(s)) { ItemStack got = s.copy(); e.discard(); drop(p, give(p, got)); }
 		else if (Armas.armorLevel(s) > 0) {
 			if (Armas.armorLevel(worn(p, s)) == 0 && !worn(p, s).isEmpty()) return; // planeando
 			ItemStack got = s.copy(); e.discard(); wear(p, got);
@@ -80,10 +85,12 @@ public final class Inv {
 			ItemStack s = inv.getItem(i);
 			if (s.isEmpty() || isHome(s, i)) continue;
 			if (Armas.armorLevel(s) > 0) { inv.setItem(i, ItemStack.EMPTY); if (fits(p, s)) wear(p, s); else drop(p, s); continue; }
-			int to = free(p, s);
+			boolean same = false; // las granadas se juntan con las iguales antes de ocupar otra casilla
+			if (!single(s)) for (int h : home(s)) { merge(s, inv.getItem(h)); same |= inv.getItem(h).is(s.getItem()); }
+			if (s.isEmpty()) continue;
+			int to = same ? -1 : free(p, s);
 			if (to >= 0) { inv.setItem(i, ItemStack.EMPTY); inv.setItem(to, s); if (i == inv.getSelectedSlot()) select(p, to); continue; }
-			if (s.getItem() instanceof GunItem) { inv.setItem(i, ItemStack.EMPTY); drop(p, s); continue; }
-			for (int h : home(s)) merge(s, inv.getItem(h));
+			if (single(s)) { inv.setItem(i, ItemStack.EMPTY); drop(p, s); continue; }
 			if (i < 9) {
 				for (int j = 9; j < 36 && !s.isEmpty(); j++) merge(s, inv.getItem(j));
 				for (int j = 9; j < 36 && !s.isEmpty(); j++) if (inv.getItem(j).isEmpty()) { inv.setItem(i, ItemStack.EMPTY); inv.setItem(j, s); break; }

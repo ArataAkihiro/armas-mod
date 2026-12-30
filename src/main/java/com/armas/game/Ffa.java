@@ -63,8 +63,9 @@ public final class Ffa extends Game {
 
 	private void place(Vec3 at) {
 		List<ItemStack> what = new ArrayList<>();
-		int n = rnd.nextInt(20);
-		if (n < 10) { String[] a = {"reddot", "holo", "x2", "x4", "x8", "silencer", "compensator", "flashhider", "vertical", "angled", "extmag", "quickmag", "tacstock"}; what.add(new ItemStack(Armas.ITEMS.get(a[rnd.nextInt(a.length)]))); }
+		int n = rnd.nextInt(23);
+		if (n >= 20) { what.add(new ItemStack(Armas.ITEMS.get(n == 22 && rnd.nextInt(3) == 0 && !race ? "sarten" : new String[] {"granada", "humo", "aturdidora", "molotov"}[rnd.nextInt(4)]))); }
+		else if (n < 10) { String[] a = {"reddot", "holo", "x2", "x4", "x8", "silencer", "compensator", "flashhider", "vertical", "angled", "extmag", "quickmag", "tacstock"}; what.add(new ItemStack(Armas.ITEMS.get(a[rnd.nextInt(a.length)]))); }
 		else if (n < 13) what.add(new ItemStack(Armas.ITEMS.get("venda"), 2));
 		else if (n < 15) what.add(new ItemStack(Armas.ITEMS.get("botiquin")));
 		else if (race) what.add(new ItemStack(Armas.ITEMS.get("venda"), 3)); // en la carrera el arma se gana con bajas
@@ -128,11 +129,13 @@ public final class Ffa extends Game {
 	private void equip(ServerPlayer p) {
 		p.getInventory().clearContent();
 		if (race) {
+			extra(p);
 			give(p, 0, RACE[Math.min(kills.getOrDefault(p.getUUID(), 0), RACE.length - 1)]);
 		} else {
 			List<GunItem> main = Armas.GUNS.stream().filter(g -> !g.stats.cls().equals("pistol")).toList();
 			List<GunItem> side = Armas.GUNS.stream().filter(g -> g.stats.cls().equals("pistol")).toList();
 			Net.Loadout c = loadout(p);
+			extra(p, "granada", new String[] {"humo", "aturdidora", "molotov"}[rnd.nextInt(3)]);
 			give(p, 0, c.main().isEmpty() ? main.get(rnd.nextInt(main.size())).stats.id() : c.main());
 			give(p, 2, c.side().isEmpty() ? side.get(rnd.nextInt(side.size())).stats.id() : c.side());
 		}
@@ -162,7 +165,8 @@ public final class Ffa extends Game {
 		killer.heal(6);
 		if (k >= (race ? RACE.length : TARGET)) {
 			for (ServerPlayer p : server.getPlayerList().getPlayers()) title(p, "¡Gana " + killer.getScoreboardName() + "!", "Siguiente: " + (race ? "todos contra todos" : "carrera de armas"));
-			restartAt = server.getTickCount() + 160;
+			restartAt = server.getTickCount() + 240;
+			summary("Gana " + killer.getScoreboardName());
 		} else if (race) equip(killer);
 		board();
 	}

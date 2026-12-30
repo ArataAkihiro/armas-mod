@@ -97,7 +97,7 @@ public class WeaponScreen extends UiScreen {
 	private void use(int slot) {
 		ItemStack s = stack(slot);
 		if (s.getItem() instanceof AttachmentItem a) attach(gunSlot, a);
-		else if (s.getItem() instanceof HealItem) { minecraft.player.getInventory().setSelectedSlot(slot); onClose(); }
+		else if (s.getItem() instanceof HealItem || slot > 4 && slot < 9 && !s.isEmpty()) { minecraft.player.getInventory().setSelectedSlot(slot); onClose(); }
 		else if (armor(s)) drop(slot); // quitarse una protección la deja en el suelo
 	}
 	private boolean armor(ItemStack s) { var e = minecraft.player.getEquipmentSlotForItem(s); return !s.isEmpty() && (e == EquipmentSlot.HEAD || e == EquipmentSlot.CHEST); }
@@ -136,7 +136,7 @@ public class WeaponScreen extends UiScreen {
 		if (s.isEmpty()) { Ui.text(g, empty, x + w / 2f, y + h / 2f - 3, .65f, Ui.GRAY, 1); return; }
 		if (!moving) Ui.icon(g, s, x + (w - 16 * scale) / 2, y + (h - 16 * scale) / 2, scale);
 		if (level > 0) Ui.text(g, "NIVEL " + level, x + 3, y + 3, .6f, Ui.LEVEL[level], 0);
-		if (s.getCount() > 1 || slot < 9) Ui.text(g, "" + s.getCount(), x + w - 3, y + h - 9, .9f, Ui.WHITE, 2);
+		if (s.getCount() > 1 || slot < 9 && slot != 5) Ui.text(g, "" + s.getCount(), x + w - 3, y + h - 9, .9f, Ui.WHITE, 2);
 	}
 	private int count(String id) { int n = 0; for (int i = 0; i < 36; i++) if (stack(i).is(Armas.ITEMS.get(id))) n += stack(i).getCount(); return n; }
 	private int find(String id) { for (int i = 0; i < 36; i++) if (stack(i).is(Armas.ITEMS.get(id))) return i; return -1; }
@@ -168,16 +168,19 @@ public class WeaponScreen extends UiScreen {
 		title(g, "MUNICIÓN", x + 90, y + 148);
 		for (int i = 0; i < 6; i++) {
 			String id = "ammo_" + AMMO[i];
-			int cx = x + 90 + i % 3 * 71, cy = y + 155 + i / 3 * 26, n = count(id), at = find(id);
+			int cx = x + 90 + i * 36, cy = y + 155, n = count(id), at = find(id);
 			boolean used = false;
 			for (int k = 0; k < 3; k++) used |= stack(k).getItem() instanceof GunItem q && ("ammo_" + q.stats.ammo()).equals(id);
 			ItemStack s = new ItemStack(Armas.ITEMS.get(id));
-			if (cell("zona:" + id, cx, cy, 69, 23, null, at < 0 ? -1 : at) ) hovered = s;
-			g.fill(cx, cy, cx + 69, cy + 23, n > 0 ? 0xE0323A45 : 0x80161A21); g.outline(cx, cy, 69, 23, used ? Ui.GOLD : Ui.LINE);
-			Ui.icon(g, s, cx + 2, cy + 3, 1.05f);
-			Ui.text(g, "" + n, cx + 65, cy + 3, 1.1f, n > 0 ? Ui.WHITE : used ? Ui.RED : Ui.DIM, 2);
-			Ui.text(g, Ui.name(s).replace("Munición ", ""), cx + 65, cy + 14, .6f, Ui.GRAY, 2);
+			if (cell("zona:" + id, cx, cy, 32, 24, null, at < 0 ? -1 : at) ) hovered = s;
+			g.fill(cx, cy, cx + 32, cy + 24, n > 0 ? 0xE0323A45 : 0x80161A21); g.outline(cx, cy, 32, 24, used ? Ui.GOLD : Ui.LINE);
+			Ui.icon(g, s, cx + 1, cy + 1, .8f);
+			Ui.text(g, "" + n, cx + 30, cy + 5, .85f, n > 0 ? Ui.WHITE : used ? Ui.RED : Ui.DIM, 2);
+			Ui.text(g, Ui.name(s).replace("Munición ", ""), cx + 16, cy + 17, .5f, Ui.GRAY, 1);
 		}
+		title(g, "CUERPO A CUERPO", x + 90, y + 183); title(g, "GRANADAS", x + 162, y + 183);
+		slot(g, 5, "VACÍO", x + 90, y + 190, 66, 16, .9f, "zona:golpe");
+		for (int i = 0; i < 3; i++) slot(g, 6 + i, "VACÍO", x + 162 + i * 47, y + 190, 46, 16, .9f, "zona:granada" + i);
 
 		// Derecha: accesorios por tipo y lo que hay en el suelo
 		int rx = x + 306;
@@ -197,7 +200,7 @@ public class WeaponScreen extends UiScreen {
 		}
 		for (int r = 1; r < 5; r++) Ui.text(g, GunItem.slotName(GunItem.SLOTS.charAt(r)), x + W, y + 14 + r * 20, .65f, Ui.DIM, 2);
 		title(g, "EN EL SUELO", rx, y + 112);
-		var ground = minecraft.level.getEntitiesOfClass(net.minecraft.world.entity.item.ItemEntity.class, p.getBoundingBox().inflate(4), e -> e.isAlive() && e.distanceTo(p) < 4.2);
+		var ground = minecraft.level.getEntitiesOfClass(net.minecraft.world.entity.item.ItemEntity.class, p.getBoundingBox().inflate(4), e -> e.isAlive() && !e.getItem().has(Armas.LIVE) && e.distanceTo(p) < 4.2);
 		ground.sort(java.util.Comparator.comparingDouble(e -> e.distanceToSqr(p)));
 		scroll = Math.clamp(scroll, 0, Math.max(0, ground.size() - 5));
 		Ui.panel(g, rx, y + 119, 102, 85);
@@ -267,6 +270,8 @@ public class WeaponScreen extends UiScreen {
 			case "x2" -> "Mira de 2 aumentos."; case "x4" -> "Mira de 4 aumentos, para media distancia."; case "x8" -> "Mira de 8 aumentos, para tiradores.";
 			case "silencer" -> "Casi no se te oye disparar, pero el arma pierde algo de alcance."; case "compensator" -> "Reduce mucho el retroceso."; case "flashhider" -> "Reduce un poco el retroceso.";
 			case "vertical" -> "Reduce el retroceso vertical."; case "angled" -> "Apuntas más rápido y el arma se desvía menos."; case "extmag" -> "Un tercio más de balas. Recarga algo más lenta."; case "quickmag" -> "Recarga un 30% más rápida."; case "tacstock" -> "Más estable al disparar.";
+			case "granada" -> "Explota a los 2,4 segundos. Tecla G para lanzarla."; case "humo" -> "Cortina de humo durante 15 segundos. Tecla G."; case "aturdidora" -> "Ciega a quien la mira y frena a los zombies. Tecla G."; case "molotov" -> "Quema la zona donde cae. Tecla G.";
+			case "cuchillo" -> "Golpe rápido con la V. Por la espalda hace el doble de daño."; case "sarten" -> "Golpea más fuerte y, guardada, para las balas que te llegan por la espalda.";
 			case "venda" -> "Cura 25 de vida en 2,5 segundos. Tecla 4 y mantén clic derecho."; case "botiquin" -> "Cura toda la vida en 6 segundos. Tecla 5 y mantén clic derecho.";
 			default -> armor(s) ? "Armadura +" + PROTECTION[minecraft.player.getEquipmentSlotForItem(s) == EquipmentSlot.HEAD ? 0 : 1][Armas.armorLevel(s)] * 5 + "%. Clic en lo que llevas para soltarlo." : "";
 		};

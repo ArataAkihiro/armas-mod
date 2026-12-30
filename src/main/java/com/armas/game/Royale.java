@@ -118,7 +118,7 @@ public final class Royale extends Game {
 
 	// ---- inicio ----
 	private void start() {
-		state = State.PLAY; phase = 0; closing = false; timer = WAIT[0] * 20;
+		com.armas.Stats.clear(); state = State.PLAY; phase = 0; closing = false; timer = WAIT[0] * 20;
 		map.refill();
 		crates.clear(); map.crates.forEach(c -> crates.put(c.pos(), c.tier()));
 		playing.clear(); gliding.clear(); awake.clear();
@@ -129,6 +129,7 @@ public final class Royale extends Game {
 			ServerPlayer p = players.get(i);
 			playing.add(p.getUUID()); gliding.add(p.getUUID()); kills.put(p.getUUID(), 0);
 			p.getInventory().clearContent();
+			extra(p);
 			p.setGameMode(GameType.ADVENTURE);
 			p.setHealth(p.getMaxHealth());
 			double off = (i - (players.size() - 1) / 2.0) * 9; // en fila, como al saltar de un avión
@@ -179,6 +180,8 @@ public final class Royale extends Game {
 			Item[][] armor = {{Items.LEATHER_HELMET, Items.LEATHER_CHESTPLATE}, {Items.IRON_HELMET, Items.IRON_CHESTPLATE}, {Items.DIAMOND_HELMET, Items.DIAMOND_CHESTPLATE}};
 			out.add(new ItemStack(armor[lvl][rnd.nextInt(2)]));
 		}
+		if (rnd.nextInt(10) < 3) out.add(item(new String[] {"granada", "humo", "aturdidora", "molotov"}[rnd.nextInt(4)], 1 + rnd.nextInt(2)));
+		if (rnd.nextInt(20) == 0) out.add(item("sarten", 1));
 		if (out.isEmpty()) out.add(item("venda", 3));
 		return out;
 	}
@@ -222,9 +225,10 @@ public final class Royale extends Game {
 		if (state != State.PLAY) return;
 		var left = alive();
 		if (left.size() > (started > 1 ? 1 : 0)) return;
-		state = State.END; timer = 200;
+		state = State.END; timer = 260;
 		String text = left.isEmpty() ? "Fin de la partida" : "¡Gana " + left.getFirst().getScoreboardName() + "!";
 		all().forEach(p -> title(p, text, "Volviendo al inicio"));
+		summary(left.isEmpty() ? "Fin de la partida" : "Gana " + left.getFirst().getScoreboardName());
 	}
 
 	private void reset() {

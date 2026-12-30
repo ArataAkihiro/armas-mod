@@ -22,16 +22,22 @@ public class ArmasClient implements ClientModInitializer {
 	@Override
 	public void onInitializeClient() {
 		GunClient.init();
+		Tracers.init();
+		ClientPlayNetworking.registerGlobalReceiver(Net.Trace.TYPE, (msg, ctx) -> Tracers.add(msg));
 		ClientTickEvents.END_CLIENT_TICK.register(mc -> { GunClient.tick(mc); openToFriends(mc); });
 		ClientTickEvents.START_CLIENT_TICK.register(GunClient::before);
 		ClientPreAttackCallback.EVENT.register((mc, player, clicks) -> {
+			var held = player.getMainHandItem().getItem();
+			if (held instanceof com.armas.MeleeItem || held instanceof com.armas.ThrowItem) { if (clicks > 0) GunClient.hand(held instanceof com.armas.ThrowItem); return true; }
 			if (GunClient.gun().isEmpty()) return false;
 			if (clicks > 0) GunClient.clicked = true;
 			return true;
 		});
 		ClientPlayNetworking.registerGlobalReceiver(Net.Hit.TYPE, (msg, ctx) -> GunClient.hit(msg.kind()));
+		ClientPlayNetworking.registerGlobalReceiver(Net.Flash.TYPE, (msg, ctx) -> GunClient.flash(msg.ticks()));
+		ClientPlayNetworking.registerGlobalReceiver(Net.Summary.TYPE, (msg, ctx) -> GunClient.summary(msg));
 		ClientPlayNetworking.registerGlobalReceiver(Net.Board.TYPE, (msg, ctx) -> GunClient.board = msg);
-		ClientPlayConnectionEvents.DISCONNECT.register((h, mc) -> { GunClient.board = new Net.Board("", List.of()); GunHud.clear(); MapView.clear(); });
+		ClientPlayConnectionEvents.DISCONNECT.register((h, mc) -> { GunClient.board = new Net.Board("", List.of()); GunHud.clear(); MapView.clear(); Tracers.clear(); GunClient.summary = null; GunClient.flashUntil = 0; });
 		ClientPlayNetworking.registerGlobalReceiver(Net.MapImage.TYPE, (msg, ctx) -> MapView.set(msg));
 		ClientPlayNetworking.registerGlobalReceiver(Net.Marks.TYPE, (msg, ctx) -> MapView.marks = msg.list());
 		ClientPlayNetworking.registerGlobalReceiver(Net.Kill.TYPE, (msg, ctx) -> GunHud.kill(msg));

@@ -98,7 +98,40 @@ public final class Net {
 		@Override public Type<Marks> type() { return TYPE; }
 	}
 
+	/** Acción rápida: lanzar una granada o dar un golpe. */
+	public record Hand(boolean grenade) implements CustomPacketPayload {
+		public static final Type<Hand> TYPE = new Type<>(Armas.id("hand"));
+		public static final StreamCodec<ByteBuf, Hand> CODEC = StreamCodec.composite(ByteBufCodecs.BOOL, Hand::grenade, Hand::new);
+		@Override public Type<Hand> type() { return TYPE; }
+	}
+
+	/** Disparo para dibujar su estela: velocidad de cada bala. every: se pinta una de cada tantas. */
+	public record Trace(int shooter, boolean silenced, int every, List<org.joml.Vector3fc> shots) implements CustomPacketPayload {
+		public static final Type<Trace> TYPE = new Type<>(Armas.id("trace"));
+		public static final StreamCodec<ByteBuf, Trace> CODEC = StreamCodec.composite(ByteBufCodecs.VAR_INT, Trace::shooter, ByteBufCodecs.BOOL, Trace::silenced, ByteBufCodecs.VAR_INT, Trace::every, ByteBufCodecs.VECTOR3F.apply(ByteBufCodecs.list(16)), Trace::shots, Trace::new);
+		@Override public Type<Trace> type() { return TYPE; }
+	}
+
+	/** Destello de una aturdidora, en ticks. */
+	public record Flash(int ticks) implements CustomPacketPayload {
+		public static final Type<Flash> TYPE = new Type<>(Armas.id("flash"));
+		public static final StreamCodec<ByteBuf, Flash> CODEC = StreamCodec.composite(ByteBufCodecs.VAR_INT, Flash::ticks, Flash::new);
+		@Override public Type<Flash> type() { return TYPE; }
+	}
+
+	/** Resumen al acabar la partida. */
+	public record Row(String name, int kills, int deaths, int damage, int accuracy, int heads) { static final StreamCodec<ByteBuf, Row> CODEC = StreamCodec.composite(ByteBufCodecs.STRING_UTF8, Row::name, ByteBufCodecs.VAR_INT, Row::kills, ByteBufCodecs.VAR_INT, Row::deaths, ByteBufCodecs.VAR_INT, Row::damage, ByteBufCodecs.VAR_INT, Row::accuracy, ByteBufCodecs.VAR_INT, Row::heads, Row::new); }
+	public record Summary(String title, List<Row> rows) implements CustomPacketPayload {
+		public static final Type<Summary> TYPE = new Type<>(Armas.id("summary"));
+		public static final StreamCodec<ByteBuf, Summary> CODEC = StreamCodec.composite(ByteBufCodecs.STRING_UTF8, Summary::title, Row.CODEC.apply(ByteBufCodecs.list(40)), Summary::rows, Summary::new);
+		@Override public Type<Summary> type() { return TYPE; }
+	}
+
 	static void register() {
+		PayloadTypeRegistry.serverboundPlay().register(Hand.TYPE, Hand.CODEC);
+		PayloadTypeRegistry.clientboundPlay().register(Trace.TYPE, Trace.CODEC);
+		PayloadTypeRegistry.clientboundPlay().register(Flash.TYPE, Flash.CODEC);
+		PayloadTypeRegistry.clientboundPlay().register(Summary.TYPE, Summary.CODEC);
 		PayloadTypeRegistry.serverboundPlay().register(Take.TYPE, Take.CODEC);
 		PayloadTypeRegistry.serverboundPlay().register(Ping.TYPE, Ping.CODEC);
 		PayloadTypeRegistry.clientboundPlay().register(MapImage.TYPE, MapImage.CODEC);

@@ -268,6 +268,9 @@ final class Complex {
 		for (int i : far) if (i < free.size()) block(free.get(i), "mejora", 3000, Blocks.ENCHANTING_TABLE);
 		List<Room> rest = new ArrayList<>(free.subList(Math.min(2, free.size()), free.size()));
 		Collections.shuffle(rest, new java.util.Random(rnd.nextLong()));
+		if (free.size() > 2) block(free.get(2), "energia", 0, Blocks.REDSTONE_BLOCK);
+		for (int i = 0; i < 3; i++) block(rest.get((rest.size() - 1 - i * 2 + rest.size()) % rest.size()), "pieza", 0, Blocks.IRON_BLOCK);
+		block(start, "radio", 0, Blocks.JUKEBOX);
 		String[] kinds = {"caja", "municion", "accesorios", "vida", "velocidad", "medico", "caja", "municion", "accesorios", "vida", "municion", "caja", "velocidad", "medico"};
 		for (int i = 0; i < kinds.length && !rest.isEmpty(); i++) {
 			Room q = rest.get(i % rest.size());
@@ -328,6 +331,8 @@ final class Complex {
 
 	// ---- durante la partida ----
 	List<Vec3> graves(String room) { return rooms.get(room).graves; }
+	/** Pieza recogida: desaparece del mapa. */
+	void take(Station s) { stations.remove(s.pos); put(s.pos, Blocks.AIR); }
 	void open(String key) { doors.get(key).forEach(p -> put(p, Blocks.AIR)); }
 
 	/** Tablas de una puerta abierta: las dos filas de abajo; por encima se puede disparar. */

@@ -38,6 +38,10 @@ public class Armas implements ModInitializer {
 	public static final DataComponentType<Integer> POWER = Registry.register(BuiltInRegistries.DATA_COMPONENT_TYPE, id("power"),
 		DataComponentType.<Integer>builder().persistent(Codec.INT).networkSynchronized(ByteBufCodecs.VAR_INT).ignoreSwapAnimation().build());
 
+	/** Objeto que forma parte del juego y no se puede coger: granada en el aire o potenciador. */
+	public static final DataComponentType<Boolean> LIVE = Registry.register(BuiltInRegistries.DATA_COMPONENT_TYPE, id("live"),
+		DataComponentType.<Boolean>builder().persistent(Codec.BOOL).networkSynchronized(ByteBufCodecs.BOOL).build());
+
 	public static Identifier id(String path) { return Identifier.fromNamespaceAndPath(ID, path); }
 
 	private static <T extends Item> T item(String name, Function<Item.Properties, T> make) {
@@ -61,6 +65,9 @@ public class Armas implements ModInitializer {
 		for (String a : new String[] {"762", "556", "9", "45", "12", "300"}) item("ammo_" + a, p -> new Item(p.stacksTo(99)));
 		item("venda", p -> new HealItem(50, 5, p.stacksTo(10)));
 		item("botiquin", p -> new HealItem(120, 20, p.stacksTo(2)));
+		for (String a : new String[] {"granada", "humo", "aturdidora", "molotov"}) item(a, p -> new ThrowItem(a, p.stacksTo(3)));
+		item("cuchillo", p -> new MeleeItem("cuchillo", 8, 10, p.stacksTo(1)));
+		item("sarten", p -> new MeleeItem("sarten", 13, 18, p.stacksTo(1)));
 		Sounds.register();
 		Registry.register(BuiltInRegistries.CREATIVE_MODE_TAB, id("main"), FabricCreativeModeTab.builder().title(Component.translatable("itemGroup.armas.main"))
 			.icon(() -> new ItemStack(ITEMS.get("akm"))).displayItems((params, out) -> ITEMS.values().forEach(i -> out.accept(i instanceof GunItem g ? loaded(g) : new ItemStack(i)))).build());
@@ -73,8 +80,10 @@ public class Armas implements ModInitializer {
 		ServerPlayNetworking.registerGlobalReceiver(Net.Mode.TYPE, (msg, ctx) -> Game.request(ctx.player(), msg.id()));
 		ServerPlayNetworking.registerGlobalReceiver(Net.Take.TYPE, (msg, ctx) -> { if (Game.active()) Inv.take(ctx.player(), msg.id()); });
 		ServerPlayNetworking.registerGlobalReceiver(Net.Ping.TYPE, (msg, ctx) -> { if (Game.active()) Game.current().ping(ctx.player(), msg); });
+		ServerPlayNetworking.registerGlobalReceiver(Net.Hand.TYPE, (msg, ctx) -> { if (msg.grenade()) Grenades.quick(ctx.player()); else Combat.melee(ctx.player()); });
 		ServerTickEvents.END_SERVER_TICK.register(Combat::tick);
-		ServerLifecycleEvents.SERVER_STOPPED.register(s -> Combat.clear());
+		ServerTickEvents.END_SERVER_TICK.register(Grenades::tick);
+		ServerLifecycleEvents.SERVER_STOPPED.register(s -> { Combat.clear(); Grenades.clear(); Stats.clear(); });
 		Game.register();
 	}
 }

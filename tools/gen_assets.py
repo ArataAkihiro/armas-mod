@@ -178,6 +178,11 @@ for a,n in AMMO.items():
     model(f'ammo_{a}', [box(9,3,9,4,12,c),box(9.2,5,7,3.9,12.1,'dark'),box(7,9,10.5,5,11,'brass')], icon); out(A+f'items/ammo_{a}.json', {'model':M(f'ammo_{a}')}); lang[f'item.armas.ammo_{a}'] = 'Munición '+n
 for a,n,e in (('venda','Venda',[box(5,5,10,5,11,'white'),box(5.2,6.8,8.2,4.9,11.1,'red')]),('botiquin','Botiquín',[box(11,4,11,4,12,'red'),box(6,6.8,8.2,3.9,12.1,'white'),box(1.6,5,10,3.9,12.1,'white'),box(3,11,12,7,9,'dark')])):
     model(f'heal_{a}', e, icon); out(A+f'items/{a}.json', {'model':M(f'heal_{a}')}); lang[f'item.armas.{a}'] = n
+for a,n,e in (('granada','Granada',[box(5,4,10,5.5,10.5,'green'),box(3,10,12,6.5,9.5,'steel'),box(1.2,9,13,9.5,11,'brass')]),('humo','Granada de humo',[box(5,3,12,5.5,10.5,'gray'),box(5.2,6,8,5.4,10.6,'white'),box(2,12,13.5,7,9,'dark')]),
+    ('aturdidora','Granada aturdidora',[box(4.4,3,12,6,10,'steel'),box(4.8,5,6.5,5.8,10.2,'dark'),box(2,12,13.5,7,9,'dark')]),('molotov','Cóctel molotov',[box(5,3,9,5.5,10.5,'glass'),box(2.4,9,12,6.8,9.2,'glass'),box(1.6,12,14.5,7.2,8.8,'white')]),
+    ('cuchillo','Cuchillo',[box(1.2,5.5,8.2,-2,8,'steel'),box(2,5,8,8,14,'dark'),box(2.4,4.6,8.6,7.6,8.4,'gray')]),('sarten','Sartén',[box(9,6,7.4,-3,6,'dark'),box(9.6,7.4,8,-3.3,6.3,'steel'),box(1.8,6,7.4,6,14,'dark')])):
+    model(f'mano_{a}', e, icon); out(A+f'items/{a}.json', {'model':M(f'mano_{a}')}); lang[f'item.armas.{a}'] = n
+lang.update({'key.armas.guide':'Mostrar u ocultar la ayuda','key.armas.throw':'Lanzar granada','key.armas.melee':'Golpe cuerpo a cuerpo','key.armas.fire_mode':'Modo de disparo'})
 lang.update({'itemGroup.armas.main':'Armas','key.category.armas.main':'Armas','key.armas.reload':'Recargar','key.armas.equip':'Equipar arma','key.armas.modes':'Elegir modo (anfitrión)','key.armas.map':'Mapa','key.swapOffhand':'Coger del suelo',
  'death.attack.armas.bullet':'%1$s cayó en el tiroteo','death.attack.armas.bullet.player':'%2$s abatió a %1$s','death.attack.armas.bullet.item':'%2$s abatió a %1$s con %3$s'})
 for l in ('es_es','es_mx','es_ar','en_us'): out(A+f'lang/{l}.json', lang)

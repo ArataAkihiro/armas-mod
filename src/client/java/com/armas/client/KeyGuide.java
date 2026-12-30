@@ -1,0 +1,86 @@
+package com.armas.client;
+
+import com.armas.GunItem;
+import com.armas.HealItem;
+import com.armas.MeleeItem;
+import com.armas.ThrowItem;
+import com.armas.game.Game;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import net.fabricmc.loader.api.FabricLoader;
+import net.minecraft.client.KeyMapping;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.player.LocalPlayer;
+
+/** Leyenda translúcida con las teclas útiles en cada momento. Se oculta con su propia tecla y se recuerda. */
+public final class KeyGuide {
+	private record Row(String key, String what) {}
+	private static final Path HIDDEN = FabricLoader.getInstance().getConfigDir().resolve("armas-sin-ayuda");
+	private static boolean shown = !Files.exists(HIDDEN);
+	private static long toggled;
+	private static List<Row> last = List.of();
+
+	// Para las pruebas
+	public static boolean shown() { return shown; }
+	public static String text() { return String.join(", ", last.stream().map(Row::what).toList()); }
+
+	static void toggle() {
+		shown = !shown; toggled = System.currentTimeMillis();
+		try { if (shown) Files.deleteIfExists(HIDDEN); else if (!Files.exists(HIDDEN)) Files.createFile(HIDDEN); }
+		catch (IOException e) { ArmasClient.LOG.warn("No se pudo guardar la preferencia de la ayuda", e); }
+	}
+
+	static String name(KeyMapping k) {
+		return switch (k.saveString()) { case "key.mouse.left" -> "Clic izq."; case "key.mouse.right" -> "Clic der."; case "key.mouse.middle" -> "Rueda"; default -> k.getTranslatedKeyMessage().getString(); };
+	}
+
+	private static List<Row> rows(Minecraft mc, LocalPlayer p) {
+		List<Row> r = new ArrayList<>();
+		var o = mc.options; String title = GunClient.board.title();
+		boolean lobby = title.equals(Game.LOBBY_TITLE), zombies = title.startsWith("ZOMBIES") || title.startsWith("RONDA");
+		if (p.isSpectator()) { add(r, o.keyUp, "moverte"); add(r, GunClient.MAP, "mapa"); add(r, o.keyPlayerList, "jugadores"); return r; }
+		if (GunClient.downed()) { add(r, o.keyUp, "arrastrarte"); add(r, GunClient.MAP, "mapa"); return r; }
+		if (p.isFallFlying()) { r.add(new Row("Ratón", "dirigir la caída")); add(r, GunClient.MAP, "mapa"); return r; }
+		var held = p.getMainHandItem().getItem();
+		if (held instanceof GunItem g) {
+			add(r, o.keyAttack, "disparar"); add(r, o.keyUse, "apuntar"); add(r, GunClient.RELOAD, "recargar");
+			if (GunClient.hasModes(g.stats)) add(r, GunClient.FIRE_MODE, "modo de disparo");
+		} else if (held instanceof HealItem) { add(r, o.keyUse, "mantener para curarte"); r.add(new Row("1 - 3", "volver al arma")); }
+		else if (held instanceof ThrowItem) { add(r, o.keyAttack, "lanzar"); r.add(new Row("1 - 3", "volver al arma")); }
+		else if (held instanceof MeleeItem) { add(r, o.keyAttack, "golpear"); r.add(new Row("1 - 3", "volver al arma")); }
+		boolean grenade = false, melee = false, heal = false;
+		for (int i = 3; i < 9; i++) { var s = p.getInventory().getItem(i).getItem(); grenade |= s instanceof ThrowItem; melee |= s instanceof MeleeItem; heal |= s instanceof HealItem; }
+		if (grenade && !(held instanceof ThrowItem)) add(r, GunClient.THROW, "granada");
+		if (melee && !(held instanceof MeleeItem)) add(r, GunClient.MELEE, "golpe");
+		if (heal && !(held instanceof HealItem) && p.getHealth() < p.getMaxHealth()) r.add(new Row("4 / 5", "curarte"));
+		if (zombies) add(r, o.keyUse, "comprar y usar");
+		add(r, o.keyInventory, "equipo");
+		if (lobby) { if (ModeScreen.canOpen(mc)) add(r, GunClient.MODE, "elegir modo"); r.add(new Row("Esc", "invitar")); } else add(r, GunClient.MAP, "mapa");
+		return r;
+	}
+	private static void add(List<Row> r, KeyMapping k, String what) { r.add(new Row(name(k), what)); }
+
+	static void draw(GuiGraphicsExtractor g, Minecraft mc, LocalPlayer p, int w, int h) {
+		String key = name(GunClient.GUIDE);
+		if (!shown) {
+			last = List.of();
+			if (System.currentTimeMillis() - toggled < 4000) Ui.text(g, "[" + key + "] mostrar ayuda", w - 10, h - 62, .75f, 0xB0F4F6F8, 2);
+			return;
+		}
+		last = rows(mc, p);
+		float s = .75f; int line = 9, wide = 0;
+		for (Row r : last) wide = Math.max(wide, Math.round((Ui.font().width(r.key) + Ui.font().width(r.what)) * s) + 18);
+		wide = Math.max(wide, Math.round(Ui.font().width(key + "ocultar ayuda") * s) + 18);
+		int hh = last.size() * line + 17, x = w - 8 - wide, y = h - 56 - hh;
+		g.fill(x, y, x + wide, y + hh, 0x58101318);
+		int cy = y + 4;
+		for (Row r : last) { row(g, r.key, r.what, x, cy, wide, s, 0xD0F2A93B, 0xC0F4F6F8); cy += line; }
+		g.fill(x + 5, cy, x + wide - 5, cy + 1, 0x30FFFFFF);
+		row(g, key, "ocultar ayuda", x, cy + 3, wide, s, 0x90F2A93B, 0x90F4F6F8);
+	}
+	private static void row(GuiGraphicsExtractor g, String key, String what, int x, int y, int wide, float s, int a, int b) { Ui.text(g, key, x + 5, y, s, a, 0); Ui.text(g, what, x + wide - 5, y, s, b, 2); }
+}

@@ -92,6 +92,8 @@ public final class Lobby extends Game {
 			inv.setItem(i * 2, Armas.loaded(g));
 			inv.setItem(9 + i, new ItemStack(Armas.ITEMS.get("ammo_" + g.stats.ammo()), 99));
 		}
+		extra(p, "granada", "humo", "aturdidora");
+		inv.setItem(26, new ItemStack(Armas.ITEMS.get("molotov")));
 		int slot = 11;
 		for (Item a : Armas.ITEMS.values()) if (a instanceof AttachmentItem) inv.setItem(slot++, new ItemStack(a)); // aquí se prueba todo
 		com.armas.Inv.select(p, 0);
@@ -119,6 +121,7 @@ public final class Lobby extends Game {
 		}
 		for (ServerPlayer p : server.getPlayerList().getPlayers()) {
 			if (p.isAlive() && p.getY() < Y - 6) spawn(p);
+			if (now % 200 == 0) for (int i = 6; i < 9; i++) if (p.getInventory().getItem(i).isEmpty()) { String[] g = {"granada", "humo", "aturdidora"}; p.getInventory().setItem(i, new ItemStack(Armas.ITEMS.get(g[i - 6]), 2)); }
 			if (now % 40 == 0) for (int i = 9; i < 11; i++) if (p.getInventory().getItem(i).getCount() > 0) p.getInventory().getItem(i).setCount(99);
 		}
 		if (now % 20 == 0) sendBoard(LOBBY_TITLE, server.getPlayerList().getPlayers().stream().limit(10).map(p -> p.getScoreboardName() + (host(p) ? " (anfitrión)" : "")).toList());
