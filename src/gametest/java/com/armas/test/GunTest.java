@@ -136,7 +136,13 @@ public class GunTest implements FabricClientGameTest {
 		check("LAN abierta", ctx.computeOnClient(mc -> mc.getSingleplayerServer().isPublished()), "publicada");
 		check("aparece armado", ctx.computeOnClient(mc -> !GunClient.gun().isEmpty()), "arma en mano");
 
-		if (Boolean.getBoolean("armas.corta")) { pause(200); ctx.takeScreenshot("20_con_mods"); exit(); if (!failures.isEmpty()) throw new AssertionError("Fallos: " + failures); return; }
+		if (Boolean.getBoolean("armas.corta")) { pause(60);
+			ctx.waitFor(mc -> com.armas.client.Invite.address() != null, 400);
+			ctx.takeScreenshot("20_aviso");
+			ctx.setScreen(() -> new net.minecraft.client.gui.screens.PauseScreen(true));
+			pause(10); ctx.takeScreenshot("21_pausa");
+			check("boton de copiar", ctx.computeOnClient(mc -> net.fabricmc.fabric.api.client.screen.v1.Screens.getWidgets(mc.gui.screen()).stream().anyMatch(w -> w.getMessage().getString().startsWith("Copiar dirección: ") && w.getMessage().getString().endsWith(".e4mc.link"))), "visible con dirección");
+			ctx.setScreen(() -> null); exit(); if (!failures.isEmpty()) throw new AssertionError("Fallos: " + failures); return; }
 		var in = ctx.getInput();
 		hold("akm"); target(1.0);
 				in.holdKey(op -> op.keyUse); pause(12);

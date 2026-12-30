@@ -11,7 +11,6 @@ import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry;
 import net.fabricmc.fabric.api.client.rendering.v1.hud.VanillaHudElements;
 import net.fabricmc.fabric.api.event.client.player.ClientPreAttackCallback;
 import net.minecraft.client.Minecraft;
-import net.minecraft.network.chat.Component;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.util.HttpUtil;
 import org.slf4j.Logger;
@@ -23,6 +22,7 @@ public class ArmasClient implements ClientModInitializer {
 	@Override
 	public void onInitializeClient() {
 		GunClient.init();
+		Invite.register();
 		ClientTickEvents.END_CLIENT_TICK.register(mc -> { GunClient.tick(mc); openToFriends(mc); });
 		ClientPreAttackCallback.EVENT.register((mc, player, clicks) -> {
 			if (GunClient.gun().isEmpty()) return false;
@@ -43,7 +43,7 @@ public class ArmasClient implements ClientModInitializer {
 		if (mc.player == null || server == null || server.isPublished() || !Game.active()) return;
 		// Puerto fijo para Tailscale o playit.gg; si está ocupado, uno libre
 		int port = HttpUtil.isPortAvailable(25565) ? 25565 : HttpUtil.getAvailablePort();
-		if (server.publishServer(MinecraftServer.MultiplayerScope.LAN, port))
-			mc.gui.hud.getChat().addClientSystemMessage(Component.literal("Partida abierta en el puerto " + port + ". Tus amigos entran con \"Unirse a un amigo\"."));
+		Invite.clear();
+		server.publishServer(MinecraftServer.MultiplayerScope.LAN, port);
 	}
 }
