@@ -22,7 +22,6 @@ public class ArmasClient implements ClientModInitializer {
 	@Override
 	public void onInitializeClient() {
 		GunClient.init();
-		Invite.register();
 		ClientTickEvents.END_CLIENT_TICK.register(mc -> { GunClient.tick(mc); openToFriends(mc); });
 		ClientPreAttackCallback.EVENT.register((mc, player, clicks) -> {
 			if (GunClient.gun().isEmpty()) return false;
@@ -31,10 +30,12 @@ public class ArmasClient implements ClientModInitializer {
 		});
 		ClientPlayNetworking.registerGlobalReceiver(Net.Hit.TYPE, (msg, ctx) -> GunClient.hit(msg.kind()));
 		ClientPlayNetworking.registerGlobalReceiver(Net.Board.TYPE, (msg, ctx) -> GunClient.board = msg);
-		ClientPlayConnectionEvents.DISCONNECT.register((h, mc) -> GunClient.board = new Net.Board("", List.of()));
+		ClientPlayConnectionEvents.DISCONNECT.register((h, mc) -> { GunClient.board = new Net.Board("", List.of()); GunHud.clear(); });
+		ClientPlayNetworking.registerGlobalReceiver(Net.Kill.TYPE, (msg, ctx) -> GunHud.kill(msg));
+		ClientPlayNetworking.registerGlobalReceiver(Net.Hurt.TYPE, (msg, ctx) -> GunHud.hurt(msg));
 		for (var id : List.of(VanillaHudElements.CROSSHAIR, VanillaHudElements.HEALTH_BAR, VanillaHudElements.ARMOR_BAR, VanillaHudElements.FOOD_BAR, VanillaHudElements.INFO_BAR,
-			VanillaHudElements.INFO_BAR_FOREGROUND, VanillaHudElements.EXPERIENCE_LEVEL)) HudElementRegistry.removeElement(id);
-		HudElementRegistry.attachElementBefore(VanillaHudElements.HOTBAR, com.armas.Armas.id("hud"), new GunHud());
+			VanillaHudElements.INFO_BAR_FOREGROUND, VanillaHudElements.EXPERIENCE_LEVEL, VanillaHudElements.HOTBAR, VanillaHudElements.HELD_ITEM_TOOLTIP, VanillaHudElements.MOB_EFFECTS, VanillaHudElements.PLAYER_LIST, VanillaHudElements.MOUNT_HEALTH)) HudElementRegistry.removeElement(id);
+		HudElementRegistry.attachElementBefore(VanillaHudElements.CHAT, com.armas.Armas.id("hud"), new GunHud());
 	}
 
 	/** Las partidas se abren solas en LAN; e4mc, si está instalado, da la dirección de internet. */

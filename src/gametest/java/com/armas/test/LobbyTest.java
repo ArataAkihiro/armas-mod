@@ -45,7 +45,7 @@ public class LobbyTest implements FabricClientGameTest {
 		check("M abre el menu de modos", open, mode);
 		if (!open) return;
 		if (mode.equals("ffa")) ctx.takeScreenshot("51_modos");
-		var c = ctx.computeOnClient(mc -> ((com.armas.client.ModeScreen) mc.gui.screen()).cells().stream().filter(q -> q.key().equals("modo:" + mode)).findFirst().orElseThrow());
+		var c = ctx.computeOnClient(mc -> ((com.armas.client.UiScreen) mc.gui.screen()).cells().stream().filter(q -> q.key().equals("modo:" + mode)).findFirst().orElseThrow());
 		double k = ctx.computeOnClient(mc -> (double) mc.getWindow().getGuiScale());
 		Game old = Game.current();
 		long t = System.nanoTime();

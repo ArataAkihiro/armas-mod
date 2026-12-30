@@ -2,6 +2,7 @@ package com.armas.game;
 
 import com.armas.Armas;
 import com.armas.GunItem;
+import com.armas.HealItem;
 import com.armas.Net;
 import com.armas.Combat;
 import java.util.ArrayList;
@@ -38,6 +39,7 @@ import net.minecraft.util.RandomSource;
 import net.minecraft.world.clock.WorldClocks;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.player.Player;
@@ -73,7 +75,7 @@ public abstract class Game {
 		server.setRespawnData(LevelData.RespawnData.of(level.dimension(), new BlockPos(0, 70, 0), 0, 0));
 		GameRules r = level.getGameRules();
 		for (var rule : List.of(GameRules.ADVANCE_TIME, GameRules.ADVANCE_WEATHER, GameRules.SPAWN_MOBS, GameRules.SPAWN_MONSTERS, GameRules.SPAWN_PATROLS, GameRules.SPAWN_PHANTOMS,
-			GameRules.SPAWN_WANDERING_TRADERS, GameRules.NATURAL_HEALTH_REGENERATION, GameRules.SHOW_ADVANCEMENT_MESSAGES, GameRules.MOB_DROPS, GameRules.MOB_GRIEFING, GameRules.LOCATOR_BAR)) r.set(rule, false, server);
+			GameRules.SPAWN_WANDERING_TRADERS, GameRules.NATURAL_HEALTH_REGENERATION, GameRules.SHOW_ADVANCEMENT_MESSAGES, GameRules.SHOW_DEATH_MESSAGES, GameRules.MOB_DROPS, GameRules.MOB_GRIEFING, GameRules.LOCATOR_BAR)) r.set(rule, false, server);
 		for (var rule : List.of(GameRules.IMMEDIATE_RESPAWN, GameRules.KEEP_INVENTORY, GameRules.LIMITED_CRAFTING)) r.set(rule, true, server);
 		r.set(GameRules.RANDOM_TICK_SPEED, 0, server); // nada crece ni se marchita: menos carga
 		time(6000);
@@ -171,8 +173,8 @@ public abstract class Game {
 		ServerPlayConnectionEvents.JOIN.register((h, sender, s) -> { if (current != null) { current.hideName(h.player); current.join(h.player); } });
 		ServerPlayConnectionEvents.DISCONNECT.register((h, s) -> { if (current != null) current.leave(h.player); });
 		ServerPlayerEvents.AFTER_RESPAWN.register((old, p, alive) -> { if (current != null) current.spawn(p); });
-		ServerLivingEntityEvents.AFTER_DEATH.register((e, src) -> { if (current != null) current.death(e, player(src)); });
-		ServerLivingEntityEvents.AFTER_DAMAGE.register((e, src, base, taken, blocked) -> { if (current != null) current.damaged(e, player(src)); });
+		ServerLivingEntityEvents.AFTER_DEATH.register((e, src) -> { if (current != null) { if (e instanceof ServerPlayer v) current.feed(v, src); current.death(e, player(src)); } });
+		ServerLivingEntityEvents.AFTER_DAMAGE.register((e, src, base, taken, blocked) -> { if (current == null) return; current.damaged(e, player(src)); if (e instanceof ServerPlayer p && src.getEntity() != null && ServerPlayNetworking.canSend(p, Net.Hurt.TYPE)) ServerPlayNetworking.send(p, new Net.Hurt(src.getEntity().getX(), src.getEntity().getZ())); });
 		ServerLivingEntityEvents.ALLOW_DAMAGE.register((e, src, amount) -> {
 			if (current == null || !(e instanceof ServerPlayer p)) return true;
 			if (p.tickCount < 40 || !current.allowDamage(p, player(src))) return false; // 2 s de protección al aparecer
@@ -190,12 +192,41 @@ public abstract class Game {
 
 	private static ServerPlayer player(DamageSource src) { return src.getEntity() instanceof ServerPlayer p ? p : null; }
 
+	private void feed(ServerPlayer victim, DamageSource src) {
+		Entity by = src.getEntity();
+		boolean shot = src.is(Combat.BULLET) && by instanceof ServerPlayer k && k.getMainHandItem().getItem() instanceof GunItem;
+		String killer = by == null || by == victim ? "" : by instanceof ServerPlayer k ? k.getScoreboardName() : by.getDisplayName().getString();
+		var msg = new Net.Kill(killer, victim.getScoreboardName(), shot ? ((GunItem) ((ServerPlayer) by).getMainHandItem().getItem()).stats.id() : "", shot && Combat.lastHead);
+		for (ServerPlayer p : server.getPlayerList().getPlayers()) if (ServerPlayNetworking.canSend(p, Net.Kill.TYPE)) ServerPlayNetworking.send(p, msg);
+	}
+
+	/** Ordena solo: munición y accesorios a la mochila, y casco o chaleco puestos si no llevabas. La barra rápida queda para armas y curas. */
+	private static void tidy(ServerPlayer p) {
+		if (!p.inventoryMenu.getCarried().isEmpty()) return; // está moviendo algo
+		var inv = p.getInventory();
+		for (int i = 0; i < 36; i++) {
+			ItemStack s = inv.getItem(i);
+			if (s.isEmpty()) continue;
+			var slot = p.getEquipmentSlotForItem(s);
+			if ((slot == EquipmentSlot.HEAD || slot == EquipmentSlot.CHEST) && p.getItemBySlot(slot).isEmpty()) { p.setItemSlot(slot, s.copy()); inv.setItem(i, ItemStack.EMPTY); continue; }
+			if (i >= 9 || s.getItem() instanceof GunItem || s.getItem() instanceof HealItem) continue;
+			for (int j = 9; j < 36 && !s.isEmpty(); j++) {
+				ItemStack t = inv.getItem(j);
+				if (!ItemStack.isSameItemSameComponents(s, t)) continue;
+				int n = Math.min(s.getCount(), t.getMaxStackSize() - t.getCount());
+				if (n > 0) { t.grow(n); s.shrink(n); }
+			}
+			for (int j = 9; j < 36 && !s.isEmpty(); j++) if (inv.getItem(j).isEmpty()) { inv.setItem(j, s.copy()); inv.setItem(i, ItemStack.EMPTY); break; }
+		}
+	}
+
 	private void upkeep() {
 		int now = server.getTickCount();
 		for (ServerPlayer p : server.getPlayerList().getPlayers()) {
 			p.getFoodData().setFoodLevel(18); // permite correr sin hambre
 			p.getFoodData().setSaturation(0);
 			p.removeEffect(MobEffects.HUNGER);
+			if (now % 5 == 0 && p.isAlive() && !p.isSpectator()) tidy(p);
 			if (p.isAlive() && now % 10 == 0 && now - lastHurt.getOrDefault(p.getUUID(), -200) > regenDelay(p)) p.heal(1);
 		}
 	}

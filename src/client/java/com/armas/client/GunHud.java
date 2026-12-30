@@ -1,65 +1,242 @@
 package com.armas.client;
 
+import com.armas.Armas;
 import com.armas.GunItem;
+import com.armas.HealItem;
+import com.armas.Net;
+import com.armas.game.Game;
+import java.util.ArrayList;
+import java.util.List;
 import net.minecraft.client.DeltaTracker;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.util.Mth;
+import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.Vec3;
 
-final class GunHud implements net.fabricmc.fabric.api.client.rendering.v1.hud.HudElement {
+/** Todo lo que se ve durante la partida. */
+public final class GunHud implements net.fabricmc.fabric.api.client.rendering.v1.hud.HudElement {
+	private record Kill(Net.Kill info, long at) {}
+	private record Hurt(double x, double z, long at) {}
+	private static final List<Kill> KILLS = new ArrayList<>();
+	private static final List<Hurt> HURTS = new ArrayList<>();
+	private static final String[] WINDS = {"S", "SO", "O", "NO", "N", "NE", "E", "SE"};
 	private float pt;
+
+	static void kill(Net.Kill k) { KILLS.addFirst(new Kill(k, System.currentTimeMillis())); while (KILLS.size() > 6) KILLS.removeLast(); }
+	static void hurt(Net.Hurt h) { HURTS.add(new Hurt(h.x(), h.z(), System.currentTimeMillis())); }
+	static void clear() { KILLS.clear(); HURTS.clear(); }
+	// Para las pruebas
+	public static int kills() { return KILLS.size(); }
+	public static int hurts() { return HURTS.size(); }
 
 	@Override
 	public void extractRenderState(GuiGraphicsExtractor g, DeltaTracker delta) {
 		pt = delta.getGameTimeDeltaPartialTick(true);
 		Minecraft mc = Minecraft.getInstance();
-		if (mc.player == null || mc.player.isSpectator()) return;
+		LocalPlayer p = mc.player;
+		if (p == null) return;
 		int w = g.guiWidth(), h = g.guiHeight(), cx = w / 2, cy = h / 2;
-		ItemStack stack = GunClient.gun();
-		boolean first = mc.options.getCameraType().isFirstPerson();
-		if (!stack.isEmpty()) {
-			String sight = GunItem.attachment(stack, 'S');
-			if (first && GunClient.overlay(pt)) scope(g, w, h, cx, cy, sight);
-			else if (first && GunClient.ads(pt) > .85f) {
-				if (sight.equals("reddot")) g.fill(cx - 1, cy - 1, cx + 1, cy + 1, 0xFFFF3020);
-				if (sight.equals("holo")) { g.outline(cx - 5, cy - 5, 10, 10, 0xD0FF3020); g.fill(cx, cy, cx + 1, cy + 1, 0xFFFF3020); }
-			} else if (GunClient.ads(pt) < .3f) {
-				int gap = 3 + Math.round(((GunItem) stack.getItem()).stats.spread() + GunClient.kick(pt) * 5), c = 0xE0FFFFFF;
-				g.fill(cx - gap - 4, cy, cx - gap, cy + 1, c); g.fill(cx + gap + 1, cy, cx + gap + 5, cy + 1, c);
-				g.fill(cx, cy - gap - 4, cx + 1, cy - gap, c); g.fill(cx, cy + gap + 1, cx + 1, cy + gap + 5, c);
-			}
-			GunItem item = (GunItem) stack.getItem();
-			int ammo = GunItem.ammo(stack);
-			String count = ammo + " / " + GunClient.reserve();
-			g.fill(w - 104, h - 40, w - 8, h - 8, 0x80101216);
-			g.text(mc.font, GunClient.EQUIP.getTranslatedKeyMessage().getString() + ": equipar", w - 98, h - 51, 0xB0FFFFFF);
-			g.text(mc.font, stack.getHoverName(), w - 98, h - 35, 0xFFB8C0C8);
-			g.text(mc.font, count, w - 98, h - 21, ammo * 4 <= item.magSize(stack) ? 0xFFFF6050 : 0xFFFFFFFF);
-			if (GunClient.reloadStart >= 0) {
-				g.fill(cx - 30, cy + 22, cx + 30, cy + 25, 0x90101216);
-				g.fill(cx - 30, cy + 22, cx - 30 + Math.round(60 * GunClient.reloadProgress(pt)), cy + 25, 0xFFF2A93B);
-				g.centeredText(mc.font, "Recargando", cx, cy + 29, 0xFFFFFFFF);
-			}
+		long now = System.currentTimeMillis();
+		boolean scoped = false;
+		if (!p.isSpectator()) {
+			ItemStack stack = GunClient.gun();
+			boolean first = mc.options.getCameraType().isFirstPerson();
+			danger(g, p, w, h, now);
+			if (!stack.isEmpty()) {
+				scoped = first && GunClient.overlay(pt);
+				if (scoped) scope(g, w, h, cx, cy, GunItem.attachment(stack, 'S')); else sights(g, stack, first, cx, cy);
+				weapon(g, stack, w, h);
+			} else g.fill(cx, cy, cx + 1, cy + 1, 0xE0FFFFFF);
+			hitMark(g, cx, cy);
+			directions(g, p, cx, cy, now);
+			vitals(g, p, cx, h);
+			quick(g, p, cx, h);
+			if (mc.gui.screen() == null) { prompts(g, mc, p, cx, cy); bandage(g, p, cx, cy); }
+		} else {
+			Ui.panel(g, cx - 80, h - 34, 160, 20);
+			Ui.text(g, "ESPECTADOR", cx, h - 28, 1, Ui.GRAY, 1);
 		}
-		if (GunClient.hitUntil > GunClient.ticks) {
-			int c = GunClient.hitKind == 0 ? 0xFFFFFFFF : GunClient.hitKind == 1 ? 0xFFFFC030 : 0xFFFF4030;
-			for (int i = 3; i < 8; i++) for (int sx = -1; sx <= 1; sx += 2) for (int sy = -1; sy <= 1; sy += 2) g.fill(cx + sx * i, cy + sy * i, cx + sx * i + 1, cy + sy * i + 1, c);
+		if (!scoped) compass(g, mc, p, cx);
+		board(g, p);
+		feed(g, p, w, cx, cy, now);
+		if (mc.options.keyPlayerList.isDown() && mc.gui.screen() == null) TabList.draw(g, mc);
+	}
+
+	// ---- mira y arma ----
+	private void sights(GuiGraphicsExtractor g, ItemStack stack, boolean first, int cx, int cy) {
+		String sight = GunItem.attachment(stack, 'S');
+		if (first && GunClient.ads(pt) > .85f) {
+			if (sight.equals("reddot")) g.fill(cx - 1, cy - 1, cx + 1, cy + 1, 0xFFFF3020);
+			if (sight.equals("holo")) { g.outline(cx - 5, cy - 5, 10, 10, 0xD0FF3020); g.fill(cx, cy, cx + 1, cy + 1, 0xFFFF3020); }
+		} else if (GunClient.ads(pt) < .3f) {
+			int gap = 3 + Math.round(((GunItem) stack.getItem()).stats.spread() + GunClient.kick(pt) * 5), c = 0xE0FFFFFF;
+			g.fill(cx - gap - 4, cy, cx - gap, cy + 1, c); g.fill(cx + gap + 1, cy, cx + gap + 5, cy + 1, c);
+			g.fill(cx, cy - gap - 4, cx + 1, cy - gap, c); g.fill(cx, cy + gap + 1, cx + 1, cy + gap + 5, c);
 		}
-		float hp = Math.clamp(mc.player.getHealth() / mc.player.getMaxHealth(), 0, 1);
-		g.fill(cx - 91, h - 34, cx + 91, h - 27, 0x90101216);
-		g.fill(cx - 90, h - 33, cx - 90 + Math.round(180 * hp), h - 28, hp < .3f ? 0xFFE04838 : hp < .6f ? 0xFFF2A93B : 0xFFE8ECEF);
+		if (GunClient.reloadStart >= 0) {
+			g.fill(cx - 30, cy + 22, cx + 30, cy + 25, 0x90101216);
+			g.fill(cx - 30, cy + 22, cx - 30 + Math.round(60 * GunClient.reloadProgress(pt)), cy + 25, Ui.GOLD);
+			Ui.text(g, "RECARGANDO", cx, cy + 28, .8f, Ui.WHITE, 1);
+		}
+	}
+
+	private void weapon(GuiGraphicsExtractor g, ItemStack stack, int w, int h) {
+		GunItem item = (GunItem) stack.getItem();
+		int ammo = GunItem.ammo(stack), reserve = GunClient.reserve(), x = w - 142, y = h - 50;
+		g.fillGradient(x, y, w - 8, y + 42, 0xD0323A45, 0xE0161A21);
+		g.fill(w - 10, y, w - 8, y + 42, Ui.GOLD);
+		Ui.icon(g, stack, x + 5, y + 5, 2.4f);
+		Ui.text(g, Ui.name(stack), w - 16, y + 5, .85f, Ui.GRAY, 2);
+		boolean low = ammo * 4 <= item.magSize(stack);
+		String r = "/ " + reserve;
+		int rw = Ui.font().width(r);
+		Ui.text(g, r, w - 16, y + 27, 1, reserve == 0 ? Ui.RED : Ui.GRAY, 2);
+		Ui.text(g, "" + ammo, w - 20 - rw, y + 15, 2.4f, low ? Ui.RED : Ui.WHITE, 2);
+		if (ammo == 0 && reserve == 0) Ui.text(g, "SIN MUNICIÓN", g.guiWidth() / 2f, g.guiHeight() / 2f + 28, .9f, Ui.RED, 1);
+		else if (low && GunClient.reloadStart < 0 && reserve > 0) Ui.text(g, "[" + GunClient.RELOAD.getTranslatedKeyMessage().getString() + "] recargar", g.guiWidth() / 2f, g.guiHeight() / 2f + 28, .8f, 0xC0FFFFFF, 1);
+	}
+
+	private void hitMark(GuiGraphicsExtractor g, int cx, int cy) {
+		if (GunClient.hitUntil <= GunClient.ticks) return;
+		int c = GunClient.hitKind == 0 ? 0xFFFFFFFF : GunClient.hitKind == 1 ? 0xFFFFC030 : 0xFFFF4030;
+		for (int i = 3; i < 8; i++) for (int sx = -1; sx <= 1; sx += 2) for (int sy = -1; sy <= 1; sy += 2) g.fill(cx + sx * i, cy + sy * i, cx + sx * i + 1, cy + sy * i + 1, c);
+	}
+
+	// ---- vida y barra rápida ----
+	private void vitals(GuiGraphicsExtractor g, LocalPlayer p, int cx, int h) {
+		float hp = Math.clamp(p.getHealth() / p.getMaxHealth(), 0, 1);
+		int x = cx - 90, y = h - 16;
+		g.fill(x - 1, y - 1, x + 181, y + 9, 0xC0101318);
+		g.fill(x, y, x + Math.round(180 * hp), y + 8, hp < .3f ? Ui.RED : hp < .6f ? Ui.GOLD : 0xFFE4E9EE);
+		Ui.text(g, "" + Math.max(p.isAlive() ? 1 : 0, Math.round(p.getHealth() * 5)), x + 5, y, .85f, hp > .1f ? 0xFF14171C : Ui.WHITE, 0);
+		int armor = p.getArmorValue();
+		if (armor > 0) { g.fill(x - 1, y - 6, x + 181, y - 2, 0xC0101318); g.fill(x, y - 5, x + Math.round(180 * Math.min(1, armor / 20f)), y - 3, Ui.BLUE); }
+	}
+
+	private void quick(GuiGraphicsExtractor g, LocalPlayer p, int cx, int h) {
+		var inv = p.getInventory();
+		List<Integer> slots = new ArrayList<>();
+		for (int i = 0; i < 9; i++) if (!inv.getItem(i).isEmpty() || i == inv.getSelectedSlot()) slots.add(i);
+		int x = cx - slots.size() * 12 + 1, y = h - 46;
+		for (int i : slots) {
+			boolean on = i == inv.getSelectedSlot();
+			ItemStack s = inv.getItem(i);
+			g.fillGradient(x, y - (on ? 2 : 0), x + 22, y + 21, on ? 0xE0657284 : 0xB0465160, on ? 0xE0465160 : 0xB02C343F);
+			if (on) g.fill(x, y + 20, x + 22, y + 21, Ui.GOLD);
+			if (!s.isEmpty()) Ui.icon(g, s, x + 2, y + 1 - (on ? 1 : 0), 1.15f);
+			Ui.text(g, "" + (i + 1), x + 2, y + (on ? -1 : 1), .6f, on ? Ui.GOLD : Ui.GRAY, 0);
+			if (s.getCount() > 1) Ui.text(g, "" + s.getCount(), x + 21, y + 13, .75f, Ui.WHITE, 2);
+			x += 24;
+		}
+	}
+
+	// ---- ayudas en el mundo ----
+	private void prompts(GuiGraphicsExtractor g, Minecraft mc, LocalPlayer p, int cx, int cy) {
+		String use = mc.options.keyUse.getTranslatedKeyMessage().getString();
+		if (GunClient.board.title().equals("BATTLE ROYALE") && mc.hitResult instanceof BlockHitResult hit && mc.level.getBlockState(hit.getBlockPos()).is(Blocks.BARREL)) { prompt(g, "[" + use + "] abrir", cx, cy + 40); return; }
+		Vec3 eye = p.getEyePosition(pt), look = p.getViewVector(pt);
+		ItemEntity best = null; double dot = .985;
+		for (ItemEntity e : mc.level.getEntitiesOfClass(ItemEntity.class, p.getBoundingBox().inflate(7))) {
+			double d = e.position().add(0, .25, 0).subtract(eye).normalize().dot(look);
+			if (d > dot && p.hasLineOfSight(e)) { dot = d; best = e; }
+		}
+		if (best != null) prompt(g, Ui.name(best.getItem()) + (best.getItem().getCount() > 1 ? " x" + best.getItem().getCount() : "") + "  ·  acércate para cogerlo", cx, cy + 40);
+	}
+	private void prompt(GuiGraphicsExtractor g, String s, int cx, int y) {
+		int tw = Ui.font().width(s);
+		g.fill(cx - tw / 2 - 7, y, cx + tw / 2 + 7, y + 15, 0xC0161A21); g.fill(cx - tw / 2 - 7, y, cx - tw / 2 - 5, y + 15, Ui.GOLD);
+		Ui.text(g, s, cx, y + 4, 1, Ui.WHITE, 1);
+	}
+	private void bandage(GuiGraphicsExtractor g, LocalPlayer p, int cx, int cy) {
+		if (!(p.getMainHandItem().getItem() instanceof HealItem)) return;
+		if (p.isUsingItem()) {
+			float k = 1 - (p.getUseItemRemainingTicks() - pt) / p.getMainHandItem().getUseDuration(p);
+			g.fill(cx - 40, cy + 22, cx + 40, cy + 26, 0xB0101216); g.fill(cx - 40, cy + 22, cx - 40 + Math.round(80 * Math.clamp(k, 0, 1)), cy + 26, Ui.GREEN);
+			Ui.text(g, "CURANDO", cx, cy + 29, .8f, Ui.WHITE, 1);
+		} else if (p.getHealth() < p.getMaxHealth()) prompt(g, "Mantén [" + Minecraft.getInstance().options.keyUse.getTranslatedKeyMessage().getString() + "] para curarte", cx, cy + 22);
+	}
+
+	// ---- daño ----
+	private void danger(GuiGraphicsExtractor g, LocalPlayer p, int w, int h, long now) {
+		float hp = p.getHealth() / p.getMaxHealth(), a = hp < .3f && p.isAlive() ? .28f + .12f * Mth.sin(now % 6283 / 170f) : 0;
+		for (Hurt x : HURTS) a = Math.max(a, .45f * (1 - (now - x.at) / 500f));
+		if (a <= 0) return;
+		int c = (int) (Math.min(1, a) * 255) << 24 | 0xC01818, z = 0xC01818, d = h / 4;
+		g.fillGradient(0, 0, w, d, c, z); g.fillGradient(0, h - d, w, h, z, c);
+		for (int i = 0; i < 12; i++) { int s = (int) (Math.min(1, a) * 255 * (1 - i / 12f) * .6f) << 24 | 0xC01818, q = w / 96; g.fill(i * q, 0, (i + 1) * q, h, s); g.fill(w - (i + 1) * q, 0, w - i * q, h, s); }
+	}
+	private void directions(GuiGraphicsExtractor g, LocalPlayer p, int cx, int cy, long now) {
+		HURTS.removeIf(x -> now - x.at > 1400);
+		for (Hurt x : HURTS) {
+			float rel = Mth.wrapDegrees((float) Math.toDegrees(Math.atan2(-(x.x - p.getX()), x.z - p.getZ())) - p.getViewYRot(pt));
+			int c = (int) (230 * (1 - (now - x.at) / 1400f)) << 24 | 0xFF3B30;
+			for (int i = -5; i <= 5; i++) { g.pose().pushMatrix(); g.pose().translate(cx, cy); g.pose().rotate((float) Math.toRadians(rel + i * 4)); g.fill(-3, -62 - (5 - Math.abs(i)), 3, -58, c); g.pose().popMatrix(); }
+		}
+	}
+
+	// ---- información ----
+	private void compass(GuiGraphicsExtractor g, Minecraft mc, LocalPlayer p, int cx) {
+		float yaw = p.getViewYRot(pt);
+		int half = 66, y = 6;
+		g.fillGradient(cx - half, y, cx + half, y + 15, 0xA0161A21, 0x60161A21);
+		for (int d = 0; d < 360; d += 15) {
+			float o = Mth.wrapDegrees(d - yaw) * 1.25f;
+			if (Math.abs(o) > half - 8) continue;
+			int a = (int) (255 * (1 - Math.abs(o) / half * .7f)) << 24;
+			if (d % 45 == 0) Ui.text(g, WINDS[d / 45], cx + o, y + 4, d % 90 == 0 ? 1 : .75f, a | 0xF4F6F8, 1);
+			else g.fill(Math.round(cx + o), y + 5, Math.round(cx + o) + 1, y + 10, a | 0x9AA3AE);
+		}
+		var b = mc.level.getWorldBorder();
+		if (b.getSize() < 1000) { // en battle royale, hacia dónde queda la zona
+			float o = Math.clamp(Mth.wrapDegrees((float) Math.toDegrees(Math.atan2(-(b.getCenterX() - p.getX()), b.getCenterZ() - p.getZ())) - yaw) * 1.25f, -half + 6, half - 6);
+			Ui.text(g, "◆", cx + o, y + 14, .8f, Ui.GOLD, 1);
+		}
+		g.fill(cx, y, cx + 1, y + 3, Ui.GOLD);
+		if (GunClient.board.title().equals(Game.LOBBY_TITLE)) {
+			prompt(g, ModeScreen.canOpen(mc) ? "[" + GunClient.MODE.getTranslatedKeyMessage().getString() + "] modo  ·  [" + mc.options.keyInventory.getTranslatedKeyMessage().getString() + "] equipo  ·  [Esc] invitar" : "El anfitrión está eligiendo modo", cx, 28);
+		}
+	}
+
+	private void board(GuiGraphicsExtractor g, LocalPlayer p) {
 		var b = GunClient.board;
-		if (b.title().equals(com.armas.game.Game.LOBBY_TITLE)) {
-			String t = ModeScreen.canOpen(mc) ? "Pulsa " + GunClient.MODE.getTranslatedKeyMessage().getString() + " para elegir modo" : "Esperando a que el anfitrión elija modo";
-			int tw = mc.font.width(t);
-			g.fill(cx - tw / 2 - 6, 8, cx + tw / 2 + 6, 24, 0x80101216);
-			g.centeredText(mc.font, t, cx, 12, 0xFFFFFFFF);
+		if (b.title().isEmpty()) return;
+		int bw = Math.max(108, Ui.font().width(b.title()) + 20), bh = 20 + b.lines().size() * 12;
+		g.fillGradient(8, 6, 8 + bw, 6 + bh, 0xC0161A21, 0x80161A21); g.fill(8, 6, 10, 6 + bh, Ui.GOLD);
+		Ui.text(g, b.title(), 16, 11, Ui.GOLD);
+		for (int i = 0; i < b.lines().size(); i++) {
+			String[] s = b.lines().get(i).split("  ", 2);
+			int y = 24 + i * 12;
+			if (s.length < 2) { Ui.text(g, s[0], 16, y, Ui.WHITE); continue; }
+			boolean me = s[1].startsWith(p.getScoreboardName());
+			Ui.text(g, Ui.fit(s[1], bw - 42), 16, y, me ? Ui.GOLD : Ui.WHITE); Ui.text(g, s[0], 2 + bw, y, 1, me ? Ui.GOLD : Ui.WHITE, 2);
 		}
-		if (!b.title().isEmpty()) {
-			g.fill(8, 8, 128, 24 + b.lines().size() * 11, 0x80101216);
-			g.text(mc.font, b.title(), 13, 12, 0xFFF2A93B);
-			for (int i = 0; i < b.lines().size(); i++) g.text(mc.font, b.lines().get(i), 13, 24 + i * 11, 0xFFFFFFFF);
+	}
+
+	private void feed(GuiGraphicsExtractor g, LocalPlayer p, int w, int cx, int cy, long now) {
+		KILLS.removeIf(k -> now - k.at > 7000);
+		String me = p.getScoreboardName();
+		int y = 6;
+		for (Kill k : KILLS) {
+			Net.Kill i = k.info;
+			ItemStack gun = Armas.ITEMS.containsKey(i.gun()) ? new ItemStack(Armas.ITEMS.get(i.gun())) : ItemStack.EMPTY;
+			int a = Ui.font().width(i.killer()), v = Ui.font().width(i.victim()), mid = gun.isEmpty() ? 14 : 26, total = a + v + mid + 12 + (i.head() ? 34 : 0), x = w - 8 - total;
+			boolean mine = i.killer().equals(me) || i.victim().equals(me);
+			g.fill(x, y, w - 8, y + 15, mine ? 0xD0303946 : 0xB0161A21);
+			if (mine) g.fill(x, y, x + 2, y + 15, Ui.GOLD);
+			Ui.text(g, i.killer(), x + 6, y + 4, i.killer().equals(me) ? Ui.GOLD : Ui.WHITE);
+			if (gun.isEmpty()) Ui.text(g, "»", x + 6 + a + mid / 2f, y + 4, 1, Ui.GRAY, 1); else Ui.icon(g, gun, x + 6 + a + 4, y - 1, 1.1f);
+			Ui.text(g, i.victim(), x + 6 + a + mid, y + 4, i.victim().equals(me) ? Ui.RED : Ui.WHITE);
+			if (i.head()) Ui.text(g, "CABEZA", w - 11, y + 5, .7f, Ui.GOLD, 2);
+			y += 17;
+		}
+		for (Kill k : KILLS) if (k.info.killer().equals(me) && !k.info.victim().equals(me) && now - k.at < 2200) {
+			Ui.text(g, "ELIMINADO", cx, cy - 62, .8f, Ui.RED, 1); Ui.text(g, k.info.victim(), cx, cy - 53, 1.3f, Ui.WHITE, 1);
+			break;
 		}
 	}
 

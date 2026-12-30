@@ -54,7 +54,23 @@ public final class Net {
 		@Override public Type<Mode> type() { return TYPE; }
 	}
 
+	/** Una baja, para el aviso de arriba a la derecha. gun vacío si no fue con un arma. */
+	public record Kill(String killer, String victim, String gun, boolean head) implements CustomPacketPayload {
+		public static final Type<Kill> TYPE = new Type<>(Armas.id("kill"));
+		public static final StreamCodec<ByteBuf, Kill> CODEC = StreamCodec.composite(ByteBufCodecs.STRING_UTF8, Kill::killer, ByteBufCodecs.STRING_UTF8, Kill::victim, ByteBufCodecs.STRING_UTF8, Kill::gun, ByteBufCodecs.BOOL, Kill::head, Kill::new);
+		@Override public Type<Kill> type() { return TYPE; }
+	}
+
+	/** De dónde viene el daño recibido. */
+	public record Hurt(double x, double z) implements CustomPacketPayload {
+		public static final Type<Hurt> TYPE = new Type<>(Armas.id("hurt"));
+		public static final StreamCodec<ByteBuf, Hurt> CODEC = StreamCodec.composite(ByteBufCodecs.DOUBLE, Hurt::x, ByteBufCodecs.DOUBLE, Hurt::z, Hurt::new);
+		@Override public Type<Hurt> type() { return TYPE; }
+	}
+
 	static void register() {
+		PayloadTypeRegistry.clientboundPlay().register(Kill.TYPE, Kill.CODEC);
+		PayloadTypeRegistry.clientboundPlay().register(Hurt.TYPE, Hurt.CODEC);
 		PayloadTypeRegistry.serverboundPlay().register(Mode.TYPE, Mode.CODEC);
 		PayloadTypeRegistry.serverboundPlay().register(Attach.TYPE, Attach.CODEC);
 		PayloadTypeRegistry.serverboundPlay().register(Loadout.TYPE, Loadout.CODEC);

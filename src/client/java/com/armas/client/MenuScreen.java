@@ -8,12 +8,8 @@ import java.util.List;
 import java.util.Optional;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
-import net.minecraft.client.gui.components.Button;
-import net.minecraft.client.gui.screens.Screen;
-import net.minecraft.client.gui.screens.multiplayer.JoinMultiplayerScreen;
 import net.minecraft.client.gui.screens.options.OptionsScreen;
 import net.minecraft.core.registries.Registries;
-import net.minecraft.network.chat.Component;
 import net.minecraft.world.Difficulty;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.LevelSettings;
@@ -25,34 +21,40 @@ import net.minecraft.world.level.levelgen.flat.FlatLevelGeneratorSettings;
 import net.minecraft.world.level.levelgen.presets.WorldPresets;
 
 /** Sustituye al menú de Minecraft: aquí solo se juega a los modos del mod. */
-public class MenuScreen extends Screen {
-	public MenuScreen() { super(Component.literal("Armas")); }
+public class MenuScreen extends UiScreen {
+	private static final String[] MAPS = {"fondo_ffa", "fondo_royale", "fondo_zombies"};
+	public MenuScreen() { super("Armas"); }
 
-	private Button update;
-	private boolean updateShown;
+	@Override protected void init() { Updater.check(); }
 
-	@Override
-	public void tick() {
-		if (Updater.available == null || updateShown) return;
-		update.setMessage(Component.literal("Actualizar a la v" + Updater.available));
-		updateShown = true;
-		addRenderableWidget(update);
+	/** Nuestros mapas, uno cada 9 segundos, con fundido. */
+	static void backdrop(GuiGraphicsExtractor g, int w, int h, float light) {
+		float t = (System.currentTimeMillis() % 1_000_000) / 1000f, k = t % 9;
+		float fade = Math.min(1, Math.min(k, 9 - k) / .8f);
+		Ui.cover(g, MAPS[(int) (t / 9) % MAPS.length], w, h, t, fade * light);
 	}
 
-	@Override
-	protected void init() {
-		int x = Math.max(24, width / 10), y = height / 2 - 40;
-		Updater.check();
-		update = Button.builder(Component.empty(), b -> Updater.run()).bounds(width - 220, height - 30, 200, 20).build();
-		updateShown = false;
-		add(x, y + 24, "Crear partida", () -> play("lobby"));
-		add(x, y + 48, "Unirse a un amigo", () -> minecraft.gui.setScreen(new JoinMultiplayerScreen(this)));
-		addRenderableWidget(Button.builder(Component.literal("Opciones"), b -> minecraft.gui.setScreen(new OptionsScreen(this, minecraft.options))).bounds(x, y + 78, 98, 20).build());
-		addRenderableWidget(Button.builder(Component.literal("Salir"), b -> minecraft.stop()).bounds(x + 102, y + 78, 98, 20).build());
-	}
+	@Override public void extractBackground(GuiGraphicsExtractor g, int mx, int my, float delta) { backdrop(g, width, height, .85f); }
 
-	private Button add(int x, int y, String text, Runnable run) {
-		return addRenderableWidget(Button.builder(Component.literal(text), b -> run.run()).bounds(x, y, 200, 20).build());
+	@Override
+	protected void draw(GuiGraphicsExtractor g, float delta) {
+		int x = Math.max(28, width / 12), y = Math.max(14, height / 2 - 100);
+		for (int i = 0; i < 12; i++) g.fill(0, 0, x + 120 + i * 18, height, 0x1A0C0E12); // sombra hacia la izquierda, para leer bien
+		Ui.text(g, "ARMAS", x - 2, y, 5, Ui.GOLD, 0);
+		Ui.text(g, "Shooter con amigos", x, y + 50, 1, 0xFFD5DAE0, 0);
+		y += 74;
+		entry(g, "menu:crear", x, y, "CREAR PARTIDA", "Abre un lobby e invita a tus amigos", () -> play("lobby"));
+		entry(g, "menu:unirse", x, y + 30, "UNIRSE A UN AMIGO", "Entra con su dirección", () -> minecraft.gui.setScreen(new JoinScreen(this)));
+		entry(g, "menu:opciones", x, y + 60, "OPCIONES", "Controles, vídeo y sonido", () -> minecraft.gui.setScreen(new OptionsScreen(this, minecraft.options)));
+		entry(g, "menu:salir", x, y + 90, "SALIR", "Hasta la próxima", () -> minecraft.stop());
+		String v = "v" + FabricLoader.getInstance().getModContainer("armas").orElseThrow().getMetadata().getVersion().getFriendlyString();
+		Ui.text(g, v, width - 10, height - 14, .85f, 0xFFC0C7CF, 2);
+		Ui.text(g, minecraft.getUser().getName(), width - 10, 10, 1, Ui.WHITE, 2);
+		if (Updater.available != null) {
+			Ui.panel(g, width - 180, height - 66, 170, 46);
+			Ui.text(g, "Hay una versión nueva", width - 172, height - 60, .95f, Ui.WHITE, 0);
+			button(g, "menu:actualizar", width - 172, height - 44, 154, 18, "ACTUALIZAR A LA v" + Updater.available, true, Updater::run);
+		}
 	}
 
 	public void play(String mode) {
@@ -80,18 +82,4 @@ public class MenuScreen extends Screen {
 	}
 
 	@Override public boolean shouldCloseOnEsc() { return false; }
-
-	@Override
-	public void extractRenderState(GuiGraphicsExtractor g, int mouseX, int mouseY, float delta) {
-		extractPanorama(g, delta);
-		int x = Math.max(24, width / 10), y = height / 2 - 40;
-		g.fill(0, 0, x + 224, height, 0xA0101216);
-		super.extractRenderState(g, mouseX, mouseY, delta);
-		g.pose().pushMatrix();
-		g.pose().translate(x, y - 52);
-		g.pose().scale(4, 4);
-		g.text(font, "ARMAS", 0, 0, 0xFFF2A93B);
-		g.pose().popMatrix();
-		g.text(font, "v" + FabricLoader.getInstance().getModContainer("armas").orElseThrow().getMetadata().getVersion().getFriendlyString(), x, height - 14, 0xFF9098A0);
-	}
 }
