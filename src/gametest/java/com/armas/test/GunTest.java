@@ -220,7 +220,8 @@ public class GunTest implements FabricClientGameTest {
 		if ("fotos".equals(System.getProperty("armas.modo"))) { PhotoTest.run(context); return; }
 		if ("lobby".equals(System.getProperty("armas.modo"))) { new LobbyTest().runTest(context); return; }
 		if ("royale".equals(System.getProperty("armas.modo"))) { new RoyaleTest().runTest(context); return; }
-		if ("extra".equals(System.getProperty("armas.modo"))) { new ExtraTest().runTest(context); return; }
+		if ("duelo".equals(System.getProperty("armas.modo"))) { new DuelTest().runTest(context); return; }
+		if (System.getProperty("armas.modo", "").startsWith("extra")) { new ExtraTest().runTest(context); return; }
 		if (java.util.List.of("zombies","mapas").contains(System.getProperty("armas.modo",""))) { new ZombiesTest().runTest(context); return; }
 		ctx = context;
 		mc = ctx.computeOnClient(m -> m);

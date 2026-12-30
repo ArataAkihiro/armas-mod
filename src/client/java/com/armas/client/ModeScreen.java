@@ -9,7 +9,7 @@ import net.minecraft.client.input.KeyEvent;
 
 /** El anfitrión elige el modo; todos pasan a él sin desconectarse. */
 public class ModeScreen extends UiScreen {
-	private static final String[][] MODES = {{"ffa", "TODOS CONTRA TODOS", "Gana quien llegue a 20 bajas"}, {"race", "CARRERA DE ARMAS", "Cada baja, un arma nueva"}, {"zombies", "ZOMBIES", "Cooperativo por rondas"}, {"royale", "BATTLE ROYALE", "Gana el último en pie"}, {"lobby", "LOBBY", "Campo de tiro"}};
+	private static final String[][] MODES = {{"ffa", "TODOS CONTRA TODOS", "Gana quien llegue a 20 bajas"}, {"duel", "DUELO POR EQUIPOS", "Rojo contra azul, a 40 bajas"}, {"race", "CARRERA DE ARMAS", "Cada baja, un arma nueva"}, {"zombies", "ZOMBIES", "Cooperativo por rondas"}, {"royale", "BATTLE ROYALE", "Gana el último en pie"}, {"lobby", "LOBBY", "Campo de tiro"}};
 
 	public ModeScreen() { super("Elegir modo"); }
 
@@ -27,7 +27,7 @@ public class ModeScreen extends UiScreen {
 		Ui.text(g, "ELIGE MODO", width / 2f, y - 24, 1.6f, Ui.WHITE, 1);
 		Ui.text(g, "Todos pasan a él sin desconectarse", width / 2f, y - 9, .8f, Ui.GRAY, 1);
 		for (int i = 0; i < MODES.length; i++) {
-			int row = i / 3, n = row == 0 ? 3 : 2, x = width / 2 - (n * w + (n - 1) * gap) / 2 + i % 3 * (w + gap), cy = y + row * (h + gap);
+			int row = i / 3, n = 3, x = width / 2 - (n * w + (n - 1) * gap) / 2 + i % 3 * (w + gap), cy = y + row * (h + gap);
 			String id = MODES[i][0];
 			boolean hover = cell("modo:" + id, x, cy, w, h, () -> { ClientPlayNetworking.send(new Net.Mode(id)); onClose(); });
 			g.blit(Ui.image("mini_" + id), x, cy, x + w, cy + h, 0, 1, 0, 1);

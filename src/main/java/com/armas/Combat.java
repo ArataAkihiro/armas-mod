@@ -67,7 +67,7 @@ public final class Combat {
 		ServerLevel level = p.level();
 		boolean silenced = GunItem.has(stack, "silencer") || g.id().equals("vss");
 		double moving = p.getDeltaMovement().horizontalDistance() > .08 || !p.onGround() ? 1.6 : 1;
-		double spread = g.pellets() > 1 ? g.spread() * (shot.aiming() ? .8 : 1) : shot.aiming() ? .06 * moving : g.spread() * moving * (p.isCrouching() ? .7 : 1);
+		double spread = g.pellets() > 1 ? g.spread() * (shot.aiming() ? .8 : 1) : shot.aiming() ? .06 * moving : g.spread() * moving * (p.getPose() == net.minecraft.world.entity.Pose.SWIMMING ? .5 : p.isCrouching() ? .7 : 1);
 		Vec3 eye = p.getEyePosition();
 		List<org.joml.Vector3fc> shots = new ArrayList<>();
 		for (int i = 0; i < g.pellets(); i++) {
@@ -86,6 +86,17 @@ public final class Combat {
 		Vec3 look = p.getLookAngle(), right = new Vec3(-look.z, 0, look.x).normalize(), side = eye.add(look.scale(.45)).add(right.scale(.28)).add(0, -.28, 0);
 		level.sendParticles(new net.minecraft.core.particles.ItemParticleOption(ParticleTypes.ITEM, Armas.ITEMS.get("ammo_" + g.ammo())), side.x, side.y, side.z, 0, right.x, .9, right.z, .16);
 		if (g.cls().equals("sr") || g.id().equals("s1897")) sound(level, p, Sounds.get("bolt"), .5f, 1);
+	}
+
+	/** Disparo de una torreta: las bajas cuentan para quien la puso. */
+	public static void turret(ServerPlayer owner, LivingEntity from, Vec3 dir) {
+		Bullet b = new Bullet();
+		b.owner = owner; b.level = (ServerLevel) from.level(); b.gun = ((GunItem) Armas.ITEMS.get("uzi")).stats; b.pos = from.getEyePosition().add(dir.scale(1)); b.life = 20; b.rangeFactor = 1;
+		b.vel = dir.scale(b.gun.speed() * SPEED_SCALE / 20);
+		var trace = new Net.Trace(from.getId(), false, 1, List.of(b.vel.toVector3f()));
+		for (ServerPlayer o : b.level.players()) if (o.distanceToSqr(from) < 200 * 200 && ServerPlayNetworking.canSend(o, Net.Trace.TYPE)) ServerPlayNetworking.send(o, trace);
+		b.level.playSound(null, from.getX(), from.getEyeY(), from.getZ(), Sounds.get("shot_smg"), SoundSource.PLAYERS, 3, 1.15f);
+		if (step(b)) BULLETS.add(b);
 	}
 
 	static void sound(ServerLevel level, ServerPlayer p, SoundEvent sound, float volume, float pitch) {

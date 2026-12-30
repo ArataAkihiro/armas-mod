@@ -38,7 +38,7 @@ public class WeaponScreen extends UiScreen {
 		choosing = canChoose() && mainGun.isEmpty();
 	}
 
-	public static boolean canChoose() { return GunClient.board.title().equals(Game.FFA_TITLE) || GunClient.board.title().equals(Game.LOBBY_TITLE); }
+	public static boolean canChoose() { return GunClient.board.title().equals(Game.FFA_TITLE) || GunClient.board.title().equals(Game.DUEL_TITLE) || GunClient.board.title().equals(Game.LOBBY_TITLE); }
 	static void forget() { mainGun = sideGun = ""; }
 
 	// ---- entrada ----

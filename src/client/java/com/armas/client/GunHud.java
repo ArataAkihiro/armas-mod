@@ -67,6 +67,7 @@ public final class GunHud implements net.fabricmc.fabric.api.client.rendering.v1
 		board(g, p);
 		feed(g, p, w, cx, cy, now);
 		if (GunClient.summaryShown() && mc.gui.screen() == null) summary(g, p, cx, cy);
+		if (!GunClient.vote.options().isEmpty() && mc.gui.screen() == null) vote(g, cx, h);
 		float blind = GunClient.flashLeft(pt);
 		if (blind > 0) g.fill(0, 0, w, h, (int) (255 * Math.min(1, blind * 1.8f)) << 24 | 0xFFFFFF);
 		if (mc.options.keyPlayerList.isDown() && mc.gui.screen() == null) TabList.draw(g, mc);
@@ -110,7 +111,8 @@ public final class GunHud implements net.fabricmc.fabric.api.client.rendering.v1
 	/** Resumen de la partida: el mejor arriba y una fila por jugador. */
 	private void summary(GuiGraphicsExtractor g, LocalPlayer p, int cx, int cy) {
 		var s = GunClient.summary;
-		int n = Math.min(8, s.rows().size()), w = 290, h = 62 + n * 14, x = cx - w / 2, y = Math.max(24, cy - h / 2);
+		boolean voting = !GunClient.vote.options().isEmpty();
+		int n = Math.min(voting && g.guiHeight() < 300 ? 4 : 8, s.rows().size()), w = 290, h = 58 + n * 14, x = cx - w / 2, y = voting ? 14 : Math.max(24, cy - h / 2);
 		g.fill(x, y, x + w, y + h, 0xF0161A21); g.fill(x, y, x + w, y + 2, Ui.GOLD);
 		Ui.text(g, s.title().toUpperCase(), cx, y + 9, 1.3f, Ui.GOLD, 1);
 		if (n > 0) Ui.text(g, "Mejor jugador: " + s.rows().getFirst().name(), cx, y + 25, .9f, Ui.WHITE, 1);
@@ -122,6 +124,20 @@ public final class GunHud implements net.fabricmc.fabric.api.client.rendering.v1
 			Ui.text(g, Ui.fit(q.name(), 86), x + 11, ry, c);
 			String[] v = {"" + q.kills(), "" + q.deaths(), "" + q.damage(), q.accuracy() + "%", "" + q.heads()};
 			for (int i = 0; i < 5; i++) Ui.text(g, v[i], x + 122 + i * 39, ry, 1, c, 1);
+		}
+	}
+
+	/** Tres opciones para la siguiente partida; se vota con 1, 2 y 3. */
+	private void vote(GuiGraphicsExtractor g, int cx, int h) {
+		var v = GunClient.vote; int w = 94, gap = 6, x = cx - (w * 3 + gap * 2) / 2, y = h - 102;
+		g.fill(x - 6, y - 14, x + w * 3 + gap * 2 + 6, y + 48, 0xE0161A21);
+		Ui.text(g, "SIGUIENTE PARTIDA · VOTA CON 1, 2 O 3", x, y - 10, .75f, Ui.GOLD, 0); Ui.text(g, v.seconds() + " s", x + w * 3 + gap * 2, y - 10, .75f, Ui.WHITE, 2);
+		for (int i = 0; i < 3; i++) {
+			String id = v.options().get(i); int bx = x + i * (w + gap); boolean mine = v.mine() == i;
+			g.blit(Ui.image("mini_" + id), bx, y, bx + w, y + 44, 0, 1, .15f, .85f);
+			g.fillGradient(bx, y, bx + w, y + 44, 0x300C0E12, 0xF00C0E12); g.outline(bx, y, w, 44, mine ? Ui.GOLD : Ui.LINE);
+			Ui.text(g, "" + (i + 1), bx + 5, y + 5, 1.1f, Ui.GOLD, 0); Ui.text(g, v.counts().get(i) == 0 ? "" : "" + v.counts().get(i), bx + w - 5, y + 5, 1.2f, Ui.WHITE, 2);
+			Ui.text(g, Game.modeName(id), bx + w / 2f, y + 32, .75f, mine ? Ui.GOLD : Ui.WHITE, 1);
 		}
 	}
 

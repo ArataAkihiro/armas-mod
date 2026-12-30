@@ -35,7 +35,7 @@ public final class KeyGuide {
 	}
 
 	static String name(KeyMapping k) {
-		return switch (k.saveString()) { case "key.mouse.left" -> "Clic izq."; case "key.mouse.right" -> "Clic der."; case "key.mouse.middle" -> "Rueda"; default -> k.getTranslatedKeyMessage().getString(); };
+		return switch (k.saveString()) { case "key.mouse.left" -> "Clic izq."; case "key.mouse.right" -> "Clic der."; case "key.mouse.middle" -> "Rueda"; case "key.keyboard.left.shift" -> "Mayús"; case "key.keyboard.left.control" -> "Ctrl"; case "key.keyboard.space" -> "Espacio"; default -> k.getTranslatedKeyMessage().getString(); };
 	}
 
 	private static List<Row> rows(Minecraft mc, LocalPlayer p) {
@@ -52,6 +52,8 @@ public final class KeyGuide {
 		} else if (held instanceof HealItem) { add(r, o.keyUse, "mantener para curarte"); r.add(new Row("1 - 3", "volver al arma")); }
 		else if (held instanceof ThrowItem) { add(r, o.keyAttack, "lanzar"); r.add(new Row("1 - 3", "volver al arma")); }
 		else if (held instanceof MeleeItem) { add(r, o.keyAttack, "golpear"); r.add(new Row("1 - 3", "volver al arma")); }
+		add(r, GunClient.PRONE, GunClient.prone() ? "levantarte" : "tumbarte");
+		if (p.isSprinting()) add(r, o.keyShift, "deslizarte");
 		boolean grenade = false, melee = false, heal = false;
 		for (int i = 3; i < 9; i++) { var s = p.getInventory().getItem(i).getItem(); grenade |= s instanceof ThrowItem; melee |= s instanceof MeleeItem; heal |= s instanceof HealItem; }
 		if (grenade && !(held instanceof ThrowItem)) add(r, GunClient.THROW, "granada");

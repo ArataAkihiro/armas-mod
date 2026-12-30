@@ -15,7 +15,7 @@ Uno pulsa **Crear partida** y aparece en el lobby. Con **N**, el anfitrión elig
 Con **E** o **B** se abre el equipo: personaje, armas con sus accesorios y mochila. En el lobby y en todos contra todos también se eligen ahí las armas.
 
 ## Controles
-Clic izquierdo dispara, clic derecho apunta, R recarga. F coge o cambia lo que miras en el suelo. M abre el mapa y N, el selector de modos (anfitrión). Teclas 1 y 2: armas principales; 3: pistola; 4: vendas; 5: botiquines. G lanza una granada, V golpea y X cambia el modo de disparo. En zombies, agáchate junto a un compañero caído para reanimarlo. H oculta o muestra la ayuda de teclas. En el equipo, clic en un accesorio lo pone y clic en su ranura lo quita; también se puede arrastrar. Tab muestra los jugadores.
+Clic izquierdo dispara, clic derecho apunta, R recarga. F coge o cambia lo que miras en el suelo. M abre el mapa y N, el selector de modos (anfitrión). Teclas 1 y 2: armas principales; 3: pistola; 4: vendas; 5: botiquines. G lanza una granada, V golpea y X cambia el modo de disparo. Z te tumba y agacharse corriendo te desliza. Al acabar una partida, vota la siguiente con 1, 2 o 3. En zombies, agáchate junto a un compañero caído para reanimarlo. H oculta o muestra la ayuda de teclas. En el equipo, clic en un accesorio lo pone y clic en su ranura lo quita; también se puede arrastrar. Tab muestra los jugadores.
 
 ## Desarrollo
 - `python tools/gen_assets.py`: regenera armas, modelos y textos. La tabla de armas está al principio.

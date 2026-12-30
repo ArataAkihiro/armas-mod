@@ -38,7 +38,7 @@ public class ExtraTest implements FabricClientGameTest {
 	}
 
 	private <T> T server(Function<ServerPlayer, T> run) {
-		var done = ctx.computeOnClient(mc -> { var s = mc.getSingleplayerServer(); return s.submit(() -> run.apply(s.getPlayerList().getPlayers().getFirst())); });
+		var done = ctx.computeOnClient(mc -> { var s = mc.getSingleplayerServer(); return s.submit(() -> run.apply(s.getPlayerList().getPlayers().stream().filter(o -> s.isSingleplayerOwner(o.nameAndId())).findFirst().orElseThrow())); });
 		ctx.waitFor(mc -> done.isDone(), 100);
 		return done.join();
 	}
@@ -46,6 +46,8 @@ public class ExtraTest implements FabricClientGameTest {
 	private void look(float yaw, float pitch) { ctx.runOnClient(mc -> { mc.player.setYRot(yaw); mc.player.setXRot(pitch); }); }
 
 	private Zombies game;
+	/** Espera sin que los zombies estropeen lo que se está comprobando. */
+	private void calm(int ticks) { for (int i = 0; i < ticks; i += 3) { server(p -> { game.alive().forEach(z -> z.discard()); return 0; }); pause(3); } }
 	private Vec3 base;
 	private int count(String id) { return server(p -> { int n = 0; for (int i = 0; i < 36; i++) if (p.getInventory().getItem(i).is(Armas.ITEMS.get(id))) n += p.getInventory().getItem(i).getCount(); return n; }); }
 	private void clean() { server(p -> { game.alive().forEach(z -> z.discard()); com.armas.Grenades.clear(); p.setHealth(p.getMaxHealth()); p.teleportTo(base.x, base.y, base.z); return 0; }); }
@@ -68,11 +70,13 @@ public class ExtraTest implements FabricClientGameTest {
 		float yaw = server(p -> { p.teleportTo(base.x, base.y, base.z); float best = 0; double far = 0; for (int a = 0; a < 360; a += 15) { Vec3 v = Vec3.directionFromRotation(0, a), e = p.getEyePosition().add(0, -1, 0); double d = p.level().clip(new net.minecraft.world.level.ClipContext(e, e.add(v.scale(12)), net.minecraft.world.level.ClipContext.Block.COLLIDER, net.minecraft.world.level.ClipContext.Fluid.NONE, p)).getLocation().distanceTo(e); if (d > far) { far = d; best = a; } } System.out.println("[ARMAS-TEST] . despejado " + far); return best; });
 		check("empieza con cuchillo y granadas", count("cuchillo") == 1 && count("granada") == 2, count("granada"));
 
+		Mob z; float full;
+		if (!"extra_b".equals(System.getProperty("armas.modo"))) {
 		check("ayuda con el arma", ctx.computeOnClient(mc -> KeyGuide.text()).contains("disparar") && ctx.computeOnClient(mc -> KeyGuide.text()).contains("comprar"), ctx.computeOnClient(mc -> KeyGuide.text())); ctx.takeScreenshot("49_ayuda");
 		in.pressKey(com.mojang.blaze3d.platform.InputConstants.KEY_H); pause(4); check("H la oculta", !ctx.computeOnClient(mc -> KeyGuide.shown()) && ctx.computeOnClient(mc -> KeyGuide.text()).isEmpty(), ""); ctx.takeScreenshot("49_ayuda_oculta");
 		in.pressKey(com.mojang.blaze3d.platform.InputConstants.KEY_H); pause(4); check("y H la devuelve", ctx.computeOnClient(mc -> KeyGuide.shown()), "");
 		in.pressKey(com.mojang.blaze3d.platform.InputConstants.KEY_7); pause(4); check("la ayuda cambia con la granada en la mano", ctx.computeOnClient(mc -> KeyGuide.text()).startsWith("lanzar"), ctx.computeOnClient(mc -> KeyGuide.text())); in.pressKey(com.mojang.blaze3d.platform.InputConstants.KEY_3); pause(4);
-		look(yaw, 0); pause(4); Mob z = dummy(2); look(yaw, 10); pause(4); float full = hp(z);
+		look(yaw, 0); pause(4); z = dummy(2); look(yaw, 10); pause(4); full = hp(z);
 		in.pressKey(com.mojang.blaze3d.platform.InputConstants.KEY_V); pause(6);
 		check("V golpea", hp(z) < full, full + " -> " + hp(z)); clean();
 
@@ -106,9 +110,12 @@ public class ExtraTest implements FabricClientGameTest {
 		clean(); pause(12); look(yaw, 2); in.pressKey(com.mojang.blaze3d.platform.InputConstants.KEY_X); pause(3); int lines = ctx.computeOnClient(mc -> com.armas.client.Tracers.drawn());
 		in.holdKey(o -> o.keyAttack); ctx.waitTicks(3); ctx.takeScreenshot("51_trazadora_a"); ctx.waitTicks(2); ctx.takeScreenshot("51_trazadora_b"); in.releaseKey(o -> o.keyAttack); pause(5);
 		check("las balas dejan estela", ctx.computeOnClient(mc -> com.armas.client.Tracers.drawn()) > lines, "");
+		end(); return;
+		}
+		server(p -> { p.getInventory().setItem(0, Armas.loaded((GunItem) Armas.ITEMS.get("m416"))); com.armas.Inv.select(p, 0); return 0; }); pause(8);
 		// Compañeros
 		var ana = server(p -> Bots.join(p.level().getServer(), "Ana")); pause(10);
-		bot(ana, base); clean(); server(p -> { Bots.loaded(ana); return 0; }); pause(45);
+		bot(ana, base); clean(); server(p -> { Bots.loaded(ana); return 0; }); calm(45);
 		check("se ve al que entra a media partida", ctx.computeOnClient(mc -> mc.level.players().size()) == 2, ctx.computeOnClient(mc -> mc.level.players().size()));
 		check("los compañeros entran en la partida", server(p -> ana.level() == p.level() && !ana.isSpectator()), server(p -> ana.level().dimension().identifier()));
 		server(p -> { p.hurtServer(p.level(), p.level().damageSources().generic(), 500); return 0; }); pause(8);
@@ -123,7 +130,7 @@ public class ExtraTest implements FabricClientGameTest {
 		server(p -> { ana.setShiftKeyDown(false); ana.setHealth(ana.getMaxHealth()); ana.hurtServer(p.level(), p.level().damageSources().generic(), 500); return 0; }); pause(4);
 		check("y al revés, cae Ana", server(p -> game.isDown(ana)), server(p -> ana.getHealth()));
 		server(p -> { ana.snapTo(base.x + 1.3, base.y, base.z, 0, 0); p.teleportTo(base.x, base.y, base.z); return 0; }); pause(3);
-		look(server(p -> (float) Math.toDegrees(Math.atan2(-(ana.getX() - p.getX()), ana.getZ() - p.getZ()))), 40); in.holdKey(o -> o.keyShift); pause(30); ctx.takeScreenshot("53_reanimando"); pause(75); in.releaseKey(o -> o.keyShift);
+		look(server(p -> (float) Math.toDegrees(Math.atan2(-(ana.getX() - p.getX()), ana.getZ() - p.getZ()))), 40); in.holdKey(o -> o.keyShift); calm(30); ctx.takeScreenshot("53_reanimando"); calm(66); in.releaseKey(o -> o.keyShift);
 		check("la reanimas agachándote", server(p -> !game.isDown(ana) && ana.isAlive()), server(p -> ana.getHealth()));
 
 		clean(); server(p -> { Vec3 d = Vec3.directionFromRotation(0, yaw), r = new Vec3(-d.z, 0, d.x); Vec3 at = base.add(d.scale(3)).subtract(r.scale(2.5)); float ry = (float) Math.toDegrees(Math.atan2(-r.x, r.z)); ana.snapTo(at.x, at.y, at.z, ry, 0); ana.setYHeadRot(ry); ana.getInventory().setItem(0, Armas.loaded((GunItem) Armas.ITEMS.get("vector"))); ana.getInventory().setSelectedSlot(0); return 0; }); look(yaw, 5); pause(10);
@@ -164,7 +171,10 @@ public class ExtraTest implements FabricClientGameTest {
 	private boolean press(String kind) {
 		double[] v = server(p -> { game.alive().forEach(k -> k.discard()); p.setHealth(p.getMaxHealth()); double[] q = game.find(kind, ""); if (q != null) p.teleportTo(q[0] + q[3] * 1.7, 64, q[2] + q[4] * 1.7); return q; });
 		if (v == null) { check("existe " + kind, false, ""); return false; }
-		aim(v[0], v[1], v[2]); pause(14); ctx.getInput().pressKey(o -> o.keyUse); pause(34);
+		pause(4); aim(v[0], v[1], v[2]); calm(12); String was = server(p -> game.goal());
+		String sees = ctx.computeOnClient(mc -> { var h = mc.hitResult; return h == null ? "nada" : h instanceof net.minecraft.world.phys.BlockHitResult b ? mc.level.getBlockState(b.getBlockPos()).getBlock() + " en " + b.getBlockPos().toShortString() : h instanceof net.minecraft.world.phys.EntityHitResult e ? e.getEntity().getName().getString() : "?"; });
+		ctx.getInput().pressKey(o -> o.keyUse); pause(34);
+		System.out.println("[ARMAS-TEST] . " + kind + " en " + v[0] + "," + v[1] + "," + v[2] + " lado " + v[3] + "," + v[4] + " jugador " + server(p -> p.position()) + " mira " + sees + ": " + was + " -> " + server(p -> game.goal())); if (kind.equals("pieza") && was.equals(server(p -> game.goal()))) ctx.takeScreenshot("59_pieza");
 		return true;
 	}
 

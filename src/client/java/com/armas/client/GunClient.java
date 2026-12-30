@@ -26,6 +26,35 @@ public final class GunClient {
 
 	static final KeyMapping GUIDE = KeyMappingHelper.registerKeyMapping(new KeyMapping("key.armas.guide", InputConstants.KEY_H, CATEGORY));
 
+	static final KeyMapping PRONE = KeyMappingHelper.registerKeyMapping(new KeyMapping("key.armas.prone", InputConstants.KEY_Z, CATEGORY));
+
+	// ---- tumbarse y deslizarse ----
+	private static final int SLIDE = 12;
+	private static boolean prone, wasShift, sentDown;
+	private static int slide, slideReady;
+	private static net.minecraft.world.phys.Vec3 slideDir = net.minecraft.world.phys.Vec3.ZERO;
+	static boolean prone() { return prone; }
+	private static void stance(Minecraft mc) {
+		var p = mc.player;
+		boolean shift = mc.options.keyShift.isDown(), free = p.isAlive() && !p.isSpectator() && !downed() && !p.isFallFlying() && !p.isPassenger() && !p.isInWater();
+		while (PRONE.consumeClick()) if (mc.gui.screen() == null && free && (prone || p.onGround())) prone = !prone;
+		if (!free || mc.gui.screen() == null && mc.options.keyJump.isDown()) { prone = false; slide = 0; }
+		if (shift && !wasShift && free && p.isSprinting() && p.onGround() && ticks >= slideReady && mc.gui.screen() == null) {
+			var v = p.getDeltaMovement().multiply(1, 0, 1);
+			slideDir = (v.lengthSqr() > 1e-4 ? v : p.getLookAngle().multiply(1, 0, 1)).normalize(); slide = SLIDE; slideReady = ticks + 30; prone = false;
+			p.playSound(SoundEvents.SAND_STEP, .8f, .7f);
+		}
+		wasShift = shift;
+		if (slide > 0) { var v = slideDir.scale(.12 + .42 * slide-- / SLIDE); p.setDeltaMovement(v.x, p.getDeltaMovement().y, v.z); }
+		boolean now = prone || slide > 0;
+		com.armas.Stance.mine = now;
+		if (now != sentDown) { sentDown = now; ClientPlayNetworking.send(new Net.Down(now)); }
+	}
+
+	// ---- votación ----
+	static Net.VoteState vote = new Net.VoteState(List.of(), List.of(), -1, 0);
+	public static Net.VoteState vote() { return vote; }
+
 	// ---- modos de disparo ----
 	static boolean hasModes(com.armas.GunStats s) { return modes(s).size() > 1; }
 	private static final int AUTO = 0, BURST = 1, SINGLE = 2;
@@ -94,7 +123,9 @@ public final class GunClient {
 
 	/** La tecla de cambiar de mano (F) aquí sirve para coger del suelo. */
 	static void before(Minecraft mc) {
-		if (mc.player == null) { slot = 0; return; }
+		if (mc.player == null) { slot = 0; prone = sentDown = com.armas.Stance.mine = false; slide = 0; return; }
+		stance(mc);
+		if (!vote.options().isEmpty() && mc.gui.screen() == null) for (int i = 0; i < vote.options().size(); i++) while (mc.options.keyHotbarSlots[i].consumeClick()) ClientPlayNetworking.send(new Net.Vote(i));
 		while (mc.options.keySwapOffhand.consumeClick()) { var e = GunHud.target; if (e != null && e.isAlive() && !mc.player.isSpectator()) take(e); }
 	}
 	static void take(net.minecraft.world.entity.item.ItemEntity e) { ClientPlayNetworking.send(new Net.Take(e.getId())); }
@@ -165,7 +196,7 @@ public final class GunClient {
 
 	private static void shoot(Minecraft mc, ItemStack stack, GunItem item) {
 		ClientPlayNetworking.send(new Net.Fire(mc.player.getYRot(), mc.player.getXRot(), ads > .7f));
-		float r = item.recoil(stack) * (mc.player.isCrouching() ? .75f : 1);
+		float r = item.recoil(stack) * (mc.player.getPose() == net.minecraft.world.entity.Pose.SWIMMING ? .55f : mc.player.isCrouching() ? .75f : 1);
 		pendingPitch += r * .75f;
 		recover = Math.min(recover + r * .35f, 8);
 		pendingYaw += (mc.player.getRandom().nextFloat() - .45f) * r * (GunItem.has(stack, "angled") ? .4f : .6f);

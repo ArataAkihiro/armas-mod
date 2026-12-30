@@ -34,10 +34,11 @@ public class ArmasClient implements ClientModInitializer {
 			return true;
 		});
 		ClientPlayNetworking.registerGlobalReceiver(Net.Hit.TYPE, (msg, ctx) -> GunClient.hit(msg.kind()));
+		ClientPlayNetworking.registerGlobalReceiver(Net.VoteState.TYPE, (msg, ctx) -> GunClient.vote = msg);
 		ClientPlayNetworking.registerGlobalReceiver(Net.Flash.TYPE, (msg, ctx) -> GunClient.flash(msg.ticks()));
 		ClientPlayNetworking.registerGlobalReceiver(Net.Summary.TYPE, (msg, ctx) -> GunClient.summary(msg));
 		ClientPlayNetworking.registerGlobalReceiver(Net.Board.TYPE, (msg, ctx) -> GunClient.board = msg);
-		ClientPlayConnectionEvents.DISCONNECT.register((h, mc) -> { GunClient.board = new Net.Board("", List.of()); GunHud.clear(); MapView.clear(); Tracers.clear(); GunClient.summary = null; GunClient.flashUntil = 0; });
+		ClientPlayConnectionEvents.DISCONNECT.register((h, mc) -> { GunClient.board = new Net.Board("", List.of()); GunHud.clear(); MapView.clear(); Tracers.clear(); GunClient.summary = null; GunClient.vote = new Net.VoteState(List.of(), List.of(), -1, 0); GunClient.flashUntil = 0; });
 		ClientPlayNetworking.registerGlobalReceiver(Net.MapImage.TYPE, (msg, ctx) -> MapView.set(msg));
 		ClientPlayNetworking.registerGlobalReceiver(Net.Marks.TYPE, (msg, ctx) -> MapView.marks = msg.list());
 		ClientPlayNetworking.registerGlobalReceiver(Net.Kill.TYPE, (msg, ctx) -> GunHud.kill(msg));

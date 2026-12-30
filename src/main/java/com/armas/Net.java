@@ -112,6 +112,25 @@ public final class Net {
 		@Override public Type<Trace> type() { return TYPE; }
 	}
 
+	/** Tumbarse o deslizarse. */
+	public record Down(boolean on) implements CustomPacketPayload {
+		public static final Type<Down> TYPE = new Type<>(Armas.id("down"));
+		public static final StreamCodec<ByteBuf, Down> CODEC = StreamCodec.composite(ByteBufCodecs.BOOL, Down::on, Down::new);
+		@Override public Type<Down> type() { return TYPE; }
+	}
+	/** Voto para la siguiente partida: 0, 1 o 2. */
+	public record Vote(int choice) implements CustomPacketPayload {
+		public static final Type<Vote> TYPE = new Type<>(Armas.id("vote"));
+		public static final StreamCodec<ByteBuf, Vote> CODEC = StreamCodec.composite(ByteBufCodecs.VAR_INT, Vote::choice, Vote::new);
+		@Override public Type<Vote> type() { return TYPE; }
+	}
+	/** Estado de la votación; sin opciones, se cierra. */
+	public record VoteState(List<String> options, List<Integer> counts, int mine, int seconds) implements CustomPacketPayload {
+		public static final Type<VoteState> TYPE = new Type<>(Armas.id("vote_state"));
+		public static final StreamCodec<ByteBuf, VoteState> CODEC = StreamCodec.composite(ByteBufCodecs.STRING_UTF8.apply(ByteBufCodecs.list(3)), VoteState::options, ByteBufCodecs.VAR_INT.apply(ByteBufCodecs.list(3)), VoteState::counts, ByteBufCodecs.VAR_INT, VoteState::mine, ByteBufCodecs.VAR_INT, VoteState::seconds, VoteState::new);
+		@Override public Type<VoteState> type() { return TYPE; }
+	}
+
 	/** Destello de una aturdidora, en ticks. */
 	public record Flash(int ticks) implements CustomPacketPayload {
 		public static final Type<Flash> TYPE = new Type<>(Armas.id("flash"));
@@ -129,6 +148,9 @@ public final class Net {
 
 	static void register() {
 		PayloadTypeRegistry.serverboundPlay().register(Hand.TYPE, Hand.CODEC);
+		PayloadTypeRegistry.serverboundPlay().register(Down.TYPE, Down.CODEC);
+		PayloadTypeRegistry.serverboundPlay().register(Vote.TYPE, Vote.CODEC);
+		PayloadTypeRegistry.clientboundPlay().register(VoteState.TYPE, VoteState.CODEC);
 		PayloadTypeRegistry.clientboundPlay().register(Trace.TYPE, Trace.CODEC);
 		PayloadTypeRegistry.clientboundPlay().register(Flash.TYPE, Flash.CODEC);
 		PayloadTypeRegistry.clientboundPlay().register(Summary.TYPE, Summary.CODEC);

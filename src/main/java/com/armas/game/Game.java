@@ -55,14 +55,50 @@ public abstract class Game {
 	/** Las partidas viven en mundos "armas-partida-modo-fecha"; cualquier otro mundo no se toca. */
 	public static final String PREFIX = "armas-partida-";
 	public static final String FFA_TITLE = "TODOS CONTRA TODOS";
+	public static final String DUEL_TITLE = "DUELO POR EQUIPOS";
 	public static final String LOBBY_TITLE = "LOBBY";
-	private static final Set<String> MODES = Set.of("lobby", "ffa", "race", "zombies", "royale");
+	private static final Set<String> MODES = Set.of("lobby", "duel", "ffa", "race", "zombies", "royale");
 	/** Mapas ya construidos y armas elegidas: se conservan al cambiar de modo. */
 	private static final Map<String, Object> MAPS = new HashMap<>();
 	private static final Map<UUID, Net.Loadout> LOADOUTS = new HashMap<>();
 	private static String next;
 	private static int nextAt;
 	private static Game current;
+	private static String mode = "lobby";
+
+	public static String mode() { return mode; }
+	public static String modeName(String id) { return switch (id) { case "ffa" -> "Todos contra todos"; case "duel" -> "Duelo por equipos"; case "race" -> "Carrera de armas"; case "zombies" -> "Zombies"; case "royale" -> "Battle royale"; default -> "Lobby"; }; }
+
+	// ---- votación de la siguiente partida ----
+	private static final class Ballot { List<String> options; final Map<UUID, Integer> votes = new HashMap<>(); int end; }
+	private static Ballot ballot;
+	private void openVote() {
+		var others = new ArrayList<>(List.of("ffa", "duel", "race", "zombies", "royale")); others.remove(mode);
+		ballot = new Ballot();
+		ballot.options = List.of(mode, others.remove(rnd.nextInt(others.size())), others.remove(rnd.nextInt(others.size())));
+		ballot.end = server.getTickCount() + 200;
+		sendVote();
+	}
+	public static void vote(ServerPlayer p, int choice) {
+		if (ballot == null || current == null || choice < 0 || choice > 2) return;
+		ballot.votes.put(p.getUUID(), choice); current.sendVote();
+	}
+	private static int count(int option) { return (int) ballot.votes.values().stream().filter(v -> v == option).count(); }
+	private void sendVote() {
+		for (ServerPlayer p : server.getPlayerList().getPlayers()) if (ServerPlayNetworking.canSend(p, Net.VoteState.TYPE)) ServerPlayNetworking.send(p, ballot == null ? new Net.VoteState(List.of(), List.of(), -1, 0)
+			: new Net.VoteState(ballot.options, List.of(count(0), count(1), count(2)), ballot.votes.getOrDefault(p.getUUID(), -1), Math.max(0, (ballot.end - server.getTickCount() + 19) / 20)));
+	}
+	private void tally(int now) {
+		if (ballot == null) return;
+		if (now < ballot.end) { if (now % 20 == 0) sendVote(); return; }
+		int most = Math.max(count(0), Math.max(count(1), count(2)));
+		List<String> best = new ArrayList<>();
+		for (int i = 0; i < 3; i++) if (most > 0 && count(i) == most) best.add(ballot.options.get(i));
+		ballot = null; sendVote();
+		if (best.isEmpty()) return; // nadie vota: cada modo sigue como siempre
+		String win = best.get(rnd.nextInt(best.size()));
+		if (!win.equals(mode) || win.equals("royale")) change(win); // los demás modos ya se reinician solos
+	}
 
 	protected final MinecraftServer server;
 	protected final ServerLevel level;
@@ -106,6 +142,7 @@ public abstract class Game {
 			.sorted(java.util.Comparator.<Net.Row>comparingInt(q -> -q.kills()).thenComparingInt(q -> -q.damage())).limit(40).toList();
 		for (ServerPlayer p : server.getPlayerList().getPlayers()) if (ServerPlayNetworking.canSend(p, Net.Summary.TYPE)) ServerPlayNetworking.send(p, new Net.Summary(title, rows));
 		Stats.clear();
+		openVote();
 	}
 	/** Objeto común a todos: cuchillo y granadas. */
 	static void extra(ServerPlayer p, String... ids) {
@@ -125,7 +162,8 @@ public abstract class Game {
 
 	// ---- cambio de modo ----
 	private static Game create(MinecraftServer s, String mode) {
-		return switch (mode) { case "ffa" -> new Ffa(s, false); case "race" -> new Ffa(s, true); case "zombies" -> new Zombies(s); case "royale" -> new Royale(s); default -> new Lobby(s); };
+		Game.mode = MODES.contains(mode) ? mode : "lobby"; ballot = null; com.armas.Stance.clear();
+		return switch (mode) { case "ffa", "duel", "race" -> new Ffa(s, mode); case "zombies" -> new Zombies(s); case "royale" -> new Royale(s); default -> new Lobby(s); };
 	}
 
 	boolean host(ServerPlayer p) { return server.isSingleplayerOwner(p.nameAndId()); }
@@ -141,7 +179,7 @@ public abstract class Game {
 		if (next != null) return;
 		next = mode;
 		nextAt = current.server.getTickCount() + 10; // da tiempo a que se vea el aviso antes de construir el mapa
-		for (ServerPlayer p : current.server.getPlayerList().getPlayers()) title(p, "", "Preparando " + switch (mode) { case "ffa" -> "todos contra todos"; case "race" -> "carrera de armas"; case "zombies" -> "zombies"; case "royale" -> "battle royale"; default -> "el lobby"; } + "...");
+		for (ServerPlayer p : current.server.getPlayerList().getPlayers()) title(p, "", "Preparando " + modeName(mode).toLowerCase() + "...");
 	}
 
 	private static void applyChange(MinecraftServer s) {
@@ -156,13 +194,14 @@ public abstract class Game {
 		left.forEach(e -> e.discard());
 		current = create(s, mode);
 		for (ServerPlayer p : players) {
-			p.stopFallFlying(); p.stopUsingItem(); p.removeAllEffects(); p.clearFire();
+			p.setCamera(p); p.stopFallFlying(); p.stopUsingItem(); p.removeAllEffects(); p.clearFire();
 			p.getInventory().clearContent();
 			p.getAttribute(Attributes.MAX_HEALTH).setBaseValue(20); p.getAttribute(Attributes.MOVEMENT_SPEED).setBaseValue(.1);
 			p.setDeltaMovement(0, 0, 0); p.fallDistance = 0;
 			current.hideName(p);
 			current.join(p);
 		}
+		current.sendVote();
 		if (current instanceof Royale r) r.begin();
 	}
 
@@ -192,14 +231,14 @@ public abstract class Game {
 			String name = s.getWorldData().getLevelName();
 			if (name.startsWith(PREFIX)) current = create(s, name.substring(PREFIX.length()).split("-")[0]);
 		});
-		ServerLifecycleEvents.SERVER_STOPPED.register(s -> { current = null; next = null; MAPS.clear(); LOADOUTS.clear(); });
+		ServerLifecycleEvents.SERVER_STOPPED.register(s -> { current = null; next = null; ballot = null; ARRIVED.clear(); MAPS.clear(); LOADOUTS.clear(); });
 		ServerTickEvents.END_SERVER_TICK.register(s -> { if (current != null) { if (next != null) applyChange(s); current.upkeep(); current.tick(); } });
 		ServerPlayConnectionEvents.JOIN.register((h, sender, s) -> ARRIVED.add(h.player));
 		// Un tick después: si se le mueve al mapa durante la conexión, los demás aún no tienen sus datos y no le ven
 		ServerTickEvents.START_SERVER_TICK.register(s -> arrivals());
 		ServerPlayConnectionEvents.DISCONNECT.register((h, s) -> { if (current != null) { current.hasMap.remove(h.player.getUUID()); current.pings.remove(h.player.getUUID()); current.leave(h.player); } });
 		ServerPlayerEvents.AFTER_RESPAWN.register((old, p, alive) -> { if (current != null) current.spawn(p); });
-		ServerLivingEntityEvents.AFTER_DEATH.register((e, src) -> { if (current != null) { if (e instanceof ServerPlayer v) { current.feed(v, src); Stats.add(v, Stats.DEATHS, 1); } if (player(src) != null && player(src) != e) Stats.add(player(src), Stats.KILLS, 1); current.death(e, player(src)); } });
+		ServerLivingEntityEvents.AFTER_DEATH.register((e, src) -> { if (current != null) { if (e instanceof ServerPlayer v) { com.armas.Stance.set(v, false); current.feed(v, src); Stats.add(v, Stats.DEATHS, 1); } if (player(src) != null && player(src) != e) Stats.add(player(src), Stats.KILLS, 1); current.death(e, player(src)); } });
 		ServerLivingEntityEvents.AFTER_DAMAGE.register((e, src, base, taken, blocked) -> { if (current == null) return; current.damaged(e, player(src)); if (e instanceof ServerPlayer p && src.getEntity() != null && ServerPlayNetworking.canSend(p, Net.Hurt.TYPE)) ServerPlayNetworking.send(p, new Net.Hurt(src.getEntity().getX(), src.getEntity().getZ())); });
 		ServerLivingEntityEvents.ALLOW_DEATH.register((e, src, amount) -> current == null || !(e instanceof ServerPlayer p) || current.mayDie(p));
 		ServerLivingEntityEvents.ALLOW_DAMAGE.register((e, src, amount) -> {
@@ -265,6 +304,7 @@ public abstract class Game {
 	private void upkeep() {
 		int now = server.getTickCount();
 		sendMaps(now);
+		tally(now);
 		for (ServerPlayer p : server.getPlayerList().getPlayers()) {
 			p.getFoodData().setFoodLevel(18); // permite correr sin hambre
 			p.getFoodData().setSaturation(0);
@@ -279,12 +319,18 @@ public abstract class Game {
 	/** Los nombres se ven a través de las paredes: solo se muestran si el modo es cooperativo. */
 	boolean showNames() { return false; }
 
-	private void hideName(ServerPlayer p) {
+	/** Equipo del marcador: decide el color y quién ve los nombres. */
+	String teamName(ServerPlayer p) { return "armas"; }
+
+	void hideName(ServerPlayer p) {
 		var board = server.getScoreboard();
-		PlayerTeam t = board.getPlayerTeam("armas");
-		if (t == null) t = board.addPlayerTeam("armas");
+		String name = teamName(p);
+		PlayerTeam t = board.getPlayerTeam(name);
+		if (t == null) t = board.addPlayerTeam(name);
+		boolean red = name.endsWith("rojo"), blue = name.endsWith("azul");
+		if (red || blue) t.setColor(java.util.Optional.of(red ? net.minecraft.world.scores.TeamColor.RED : net.minecraft.world.scores.TeamColor.BLUE));
 		t.setAllowFriendlyFire(true);
-		t.setNameTagVisibility(showNames() ? Team.Visibility.ALWAYS : Team.Visibility.NEVER);
+		t.setNameTagVisibility(red || blue ? Team.Visibility.HIDE_FOR_OTHER_TEAMS : showNames() ? Team.Visibility.ALWAYS : Team.Visibility.NEVER);
 		board.addPlayerToTeam(p.getScoreboardName(), t);
 	}
 
