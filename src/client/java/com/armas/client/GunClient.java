@@ -28,6 +28,41 @@ public final class GunClient {
 
 	static final KeyMapping PRONE = KeyMappingHelper.registerKeyMapping(new KeyMapping("key.armas.prone", InputConstants.KEY_Z, CATEGORY));
 
+	static final KeyMapping LEAN_LEFT = KeyMappingHelper.registerKeyMapping(new KeyMapping("key.armas.lean_left", InputConstants.KEY_Q, CATEGORY));
+	static final KeyMapping LEAN_RIGHT = KeyMappingHelper.registerKeyMapping(new KeyMapping("key.armas.lean_right", InputConstants.KEY_C, CATEGORY));
+
+	// ---- inclinarse, vehículos y vista en tercera persona ----
+	private static int sentLean;
+	private static net.minecraft.client.CameraType before;
+	private static void lean(Minecraft mc, boolean free) {
+		// La Q de Minecraft tira lo que llevas en la mano: aquí es para inclinarse
+		if (mc.options.keyDrop.same(LEAN_LEFT)) while (mc.options.keyDrop.consumeClick()) {}
+		boolean can = free && !prone && slide == 0 && mc.gui.screen() == null && !Disguise.mine();
+		int dir = !can ? 0 : (LEAN_RIGHT.isDown() ? 1 : 0) - (LEAN_LEFT.isDown() ? 1 : 0);
+		if (dir != 0) mc.player.setSprinting(false);
+		com.armas.Stance.myLean = dir;
+		if (dir != sentLean) { sentLean = dir; ClientPlayNetworking.send(new Net.Lean(dir)); }
+	}
+	static com.armas.Vehicle vehicle() { var p = Minecraft.getInstance().player; return p != null && p.getVehicle() instanceof com.armas.Vehicle v ? v : null; }
+	private static com.armas.Vehicle riding;
+	private static void drive(Minecraft mc) {
+		var v = vehicle();
+		if (v != riding) { riding = v; if (v != null) mc.gui.hud.setOverlayMessage(net.minecraft.network.chat.Component.empty(), false); } // el aviso de Minecraft para bajarse sobra: ya lo dice la ayuda
+		 boolean on = v != null && !v.plane() && v.getControllingPassenger() == mc.player && mc.gui.screen() == null; var o = mc.options;
+		com.armas.Vehicle.gas = on ? (o.keyUp.isDown() ? 1 : 0) - (o.keyDown.isDown() ? 1 : 0) : 0;
+		com.armas.Vehicle.wheel = on ? (o.keyRight.isDown() ? 1 : 0) - (o.keyLeft.isDown() ? 1 : 0) : 0;
+		com.armas.Vehicle.brake = on && o.keyJump.isDown();
+		boolean outside = v != null && v.plane() || Disguise.mine(); // desde fuera se ve el avión, y tu disfraz
+		if (outside && before == null) { before = o.getCameraType(); o.setCameraType(net.minecraft.client.CameraType.THIRD_PERSON_BACK); }
+		if (!outside && before != null) { o.setCameraType(before); before = null; }
+	}
+	/** Vehículo al que se puede subir ahora mismo. */
+	static com.armas.Vehicle nearby(Minecraft mc) {
+		var p = mc.player;
+		if (p == null || p.isPassenger() || p.isSpectator() || !p.isAlive() || downed()) return null;
+		return mc.level.getEntitiesOfClass(com.armas.Vehicle.class, p.getBoundingBox().inflate(2.2), v -> !v.plane() && v.getPassengers().size() < v.kind.seats().length).stream().min(java.util.Comparator.comparingDouble(v -> v.distanceToSqr(p))).orElse(null);
+	}
+
 	// ---- tumbarse y deslizarse ----
 	private static final int SLIDE = 12;
 	private static boolean prone, wasShift, sentDown;
@@ -45,6 +80,7 @@ public final class GunClient {
 			p.playSound(SoundEvents.SAND_STEP, .8f, .7f);
 		}
 		wasShift = shift;
+		lean(mc, free);
 		if (slide > 0) { var v = slideDir.scale(.12 + .42 * slide-- / SLIDE); p.setDeltaMovement(v.x, p.getDeltaMovement().y, v.z); }
 		boolean now = prone || slide > 0;
 		com.armas.Stance.mine = now;
@@ -123,10 +159,15 @@ public final class GunClient {
 
 	/** La tecla de cambiar de mano (F) aquí sirve para coger del suelo. */
 	static void before(Minecraft mc) {
-		if (mc.player == null) { slot = 0; prone = sentDown = com.armas.Stance.mine = false; slide = 0; return; }
-		stance(mc);
+		if (mc.player == null) { slot = 0; prone = sentDown = com.armas.Stance.mine = false; slide = 0; com.armas.Stance.myLean = sentLean = 0; if (before != null) { mc.options.setCameraType(before); before = null; } return; }
+		stance(mc); drive(mc); Disguise.keys(mc);
 		if (!vote.options().isEmpty() && mc.gui.screen() == null) for (int i = 0; i < vote.options().size(); i++) while (mc.options.keyHotbarSlots[i].consumeClick()) ClientPlayNetworking.send(new Net.Vote(i));
-		while (mc.options.keySwapOffhand.consumeClick()) { var e = GunHud.target; if (e != null && e.isAlive() && !mc.player.isSpectator()) take(e); }
+		while (mc.options.keySwapOffhand.consumeClick()) {
+			var e = GunHud.target; var v = nearby(mc);
+			if (vehicle() != null) ClientPlayNetworking.send(new Net.Ride(-1));
+			else if (e != null && e.isAlive() && !mc.player.isSpectator() && (v == null || e.distanceTo(mc.player) < 4)) take(e);
+			else if (v != null) ClientPlayNetworking.send(new Net.Ride(v.getId()));
+		}
 	}
 	static void take(net.minecraft.world.entity.item.ItemEntity e) { ClientPlayNetworking.send(new Net.Take(e.getId())); }
 
@@ -157,7 +198,7 @@ public final class GunClient {
 		if (last.getItem() != stack.getItem()) { reloadStart = -1; next = ticks + 6; burst = 0; }
 		last = stack;
 		GunItem item = (GunItem) stack.getItem();
-		boolean input = mc.gui.screen() == null && mc.player.isAlive() && !downed();
+		boolean input = mc.gui.screen() == null && mc.player.isAlive() && !downed() && !com.armas.Vehicle.busy(mc.player);
 		if (reloadStart >= 0 && ticks - reloadStart > reloadTicks + 2) reloadStart = -1;
 		boolean aim = input && mc.options.keyUse.isDown() && reloadStart < 0 && !mc.player.isSprinting();
 		if (input && mc.options.keyUse.isDown()) mc.player.setSprinting(false);

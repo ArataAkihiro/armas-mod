@@ -57,6 +57,7 @@ public class RoyaleTest implements FabricClientGameTest {
 		ctx.getInput().pressKey(o -> o.keyUse); pause(6);
 		check("el bloque verde inicia la cuenta", server(p -> game.state()).equals("COUNTDOWN"), server(p -> game.state()));
 		server(p -> { game.skip(); return 0; }); pause(12);
+		pause(20); ctx.getInput().holdKeyFor(o -> o.keyJump, 3); pause(8);
 		check("salta planeando", server(p -> game.state().equals("PLAY") && p.isFallFlying() && p.getY() > 180), server(p -> game.state() + ", y=" + p.getY() + ", planea=" + p.isFallFlying()));
 		check("cajas repartidas", server(p -> game.crates().size()) > 60, server(p -> game.crates().size()));
 		double[] a = server(p -> new double[] {p.getX(), p.getY(), p.getZ()});

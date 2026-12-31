@@ -115,7 +115,7 @@ public class LobbyTest implements FabricClientGameTest {
 		check("battle royale con cuenta atras", where().startsWith("Royale en armas:royale") && server(p -> ((com.armas.game.Royale) Game.current()).state()).equals("COUNTDOWN"), where());
 		check("no arrastra ventajas ni objetos", server(p -> p.getMaxHealth() == 20 && p.getInventory().isEmpty()), server(p -> p.getMaxHealth()));
 		var royale = (com.armas.game.Royale) Game.current();
-		server(p -> { royale.skip(); return 0; }); pause(30);
+		server(p -> { royale.skip(); return 0; }); pause(35); ctx.getInput().holdKeyFor(o -> o.keyJump, 3); pause(8);
 		check("salta", server(p -> p.isFallFlying() && royale.state().equals("PLAY")), where());
 		server(p -> { p.stopFallFlying(); p.setDeltaMovement(0, 0, 0); p.teleportTo(3.5, 70, .5); return 0; }); pause(50); // planeando es invulnerable
 		server(p -> { p.kill(p.level()); return 0; }); pause(25);

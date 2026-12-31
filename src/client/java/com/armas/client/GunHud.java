@@ -55,6 +55,7 @@ public final class GunHud implements net.fabricmc.fabric.api.client.rendering.v1
 			hitMark(g, cx, cy);
 			directions(g, p, cx, cy, now);
 			vitals(g, p, cx, h);
+			ride(g, cx, h);
 			quick(g, p, cx, h);
 			if (mc.gui.screen() == null) { prompts(g, mc, p, cx, cy); bandage(g, p, cx, cy); }
 		} else {
@@ -158,6 +159,17 @@ public final class GunHud implements net.fabricmc.fabric.api.client.rendering.v1
 		if (armor > 0) { g.fill(x - 1, y - 6, x + 181, y - 2, 0xC0101318); g.fill(x, y - 5, x + Math.round(180 * Math.min(1, armor / 20f)), y - 3, Ui.BLUE); }
 	}
 
+	/** Velocidad y estado del vehículo. */
+	private void ride(GuiGraphicsExtractor g, int cx, int h) {
+		var v = GunClient.vehicle();
+		if (v == null || v.plane()) return;
+		int x = cx - 60, y = h - 84; float hp = v.health();
+		Ui.panel(g, x, y, 120, 28);
+		Ui.text(g, v.kind.name().toUpperCase(), x + 7, y + 6, .85f, Ui.GRAY, 0);
+		Ui.text(g, Math.round(v.pace() * 72) + " km/h", x + 113, y + 5, 1.1f, Ui.WHITE, 2);
+		g.fill(x + 7, y + 19, x + 113, y + 22, 0xC0101318); g.fill(x + 7, y + 19, x + 7 + Math.round(106 * hp), y + 22, hp < .3f ? Ui.RED : Ui.GOLD);
+	}
+
 	private void quick(GuiGraphicsExtractor g, LocalPlayer p, int cx, int h) {
 		var inv = p.getInventory();
 		List<Integer> slots = new ArrayList<>();
@@ -188,6 +200,9 @@ public final class GunHud implements net.fabricmc.fabric.api.client.rendering.v1
 			double d = e.position().add(0, .25, 0).subtract(eye).normalize().dot(look);
 			if (d > dot && p.hasLineOfSight(e)) { dot = d; best = e; }
 		}
+		var car = GunClient.nearby(mc); String grab = mc.options.keySwapOffhand.getTranslatedKeyMessage().getString();
+		if (Disguise.mine()) { String b = Disguise.target(mc); if (!b.isEmpty()) prompt(g, "[Clic derecho] ser " + b, cx, cy + 14); return; }
+		if (car != null && (best == null || best.distanceTo(p) >= 4)) { prompt(g, "[" + grab + "] " + (car.getPassengers().isEmpty() ? "conducir: " : "subir: ") + car.kind.name(), cx, cy + 40); return; }
 		if (best == null) return;
 		target = best;
 		boolean near = best.distanceTo(p) < 4, swap = !com.armas.Inv.fits(p, best.getItem());

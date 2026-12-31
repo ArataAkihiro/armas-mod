@@ -43,9 +43,9 @@ public final class Tracers {
 		var mc = Minecraft.getInstance();
 		if (mc.level == null || !(mc.level.getEntity(msg.shooter()) instanceof LivingEntity who)) return;
 		// Con armas muy rápidas se pinta una de cada dos o tres, como las trazadoras de verdad
-		if (!msg.silenced()) { if (ALL.size() >= MAX) ALL.removeFirst(); ALL.add(new Trace(List.of(who.getEyePosition(), who.getEyePosition().add(who.getLookAngle())), 1, side(who), 1, now(), 0, .16f + mc.level.getRandom().nextFloat() * .08f, mc.level.getRandom().nextFloat() * 3)); }
+		if (!msg.silenced()) { if (ALL.size() >= MAX) ALL.removeFirst(); ALL.add(new Trace(List.of(eye(who), eye(who).add(who.getLookAngle())), 1, side(who), 1, now(), 0, .16f + mc.level.getRandom().nextFloat() * .08f, mc.level.getRandom().nextFloat() * 3)); }
 		if (msg.every() > 1 && shots++ % msg.every() != 0) return;
-		Vec3 eye = who.getEyePosition(), look = who.getLookAngle();
+		Vec3 eye = eye(who), look = who.getLookAngle();
 		for (var v : msg.shots()) {
 			Vec3 vel = new Vec3(v.x(), v.y(), v.z()), pos = eye;
 			double speed = vel.length(), total = 0;
@@ -64,6 +64,8 @@ public final class Tracers {
 			ALL.add(new Trace(path, total, side(who), Math.min(speed, (total + LENGTH) / 2.5), now(), msg.silenced() ? .4f : msg.shots().size() > 1 ? .6f : 1, 0, 0));
 		}
 	}
+
+	private static Vec3 eye(LivingEntity who) { return who instanceof net.minecraft.world.entity.player.Player p ? who.getEyePosition().add(com.armas.Stance.shift(p, com.armas.Stance.lean(p))) : who.getEyePosition(); }
 
 	/** Desvío de la boca del arma respecto a los ojos; al apuntar, el arma está centrada. */
 	private static Vec3 side(LivingEntity who) {

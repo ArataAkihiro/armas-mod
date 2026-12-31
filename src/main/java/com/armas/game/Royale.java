@@ -3,6 +3,7 @@ package com.armas.game;
 import com.armas.Armas;
 import com.armas.GunItem;
 import com.armas.Net;
+import com.armas.Vehicle;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -31,6 +32,7 @@ import net.minecraft.world.item.Items;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.gamerules.GameRules;
+import net.minecraft.world.phys.Vec3;
 
 /** Battle royale: planeo, cajas de botín, zona que se cierra, suministros y zombies en los mejores sitios. */
 public final class Royale extends Game {
@@ -46,7 +48,7 @@ public final class Royale extends Game {
 	private final List<Husk> husks = new ArrayList<>();
 	private final List<BlockPos> drops = new ArrayList<>();
 	private State state = State.LOBBY;
-	private int timer, phase, started, jump;
+	private int timer, phase, started;
 	private boolean closing, fromLobby;
 
 	Royale(MinecraftServer server) {
@@ -56,6 +58,57 @@ public final class Royale extends Game {
 		map = map("royale", () -> new Island(level, rnd));
 		drawMap(); // con el terreno recién hecho aún en memoria
 		border(0, 0, SIZE[0]);
+		hold(level, -Island.R, -Island.R, Island.R, Island.R, true); // los vehículos aparcados no se guardan: que no se descarguen
+	}
+
+	// ---- avión y vehículos ----
+	private static final int FLIGHT = 340;
+	private static final double AIR = 200;
+	private Vehicle plane;
+	private int air;
+	private Vec3 routeA = Vec3.ZERO, routeB = Vec3.ZERO;
+	private final Set<UUID> aboard = new HashSet<>();
+	private final Map<UUID, Integer> jumped = new HashMap<>();
+	private final List<Vehicle> rides = new ArrayList<>();
+	public List<Vehicle> rides() { return rides; }
+	public Vehicle plane() { return plane; }
+
+	private void takeOff(List<ServerPlayer> players) {
+		// Una recta que pasa cerca del centro, distinta en cada partida
+		double a = rnd.nextDouble() * Math.PI * 2, off = rnd.nextInt(91) - 45;
+		Vec3 dir = new Vec3(Math.cos(a), 0, Math.sin(a)), side = new Vec3(-dir.z, 0, dir.x).scale(off).add(0, AIR, 0);
+		routeA = side.subtract(dir.scale(170)); routeB = side.add(dir.scale(170)); air = 0;
+		float yaw = (float) Math.toDegrees(Math.atan2(-dir.x, dir.z));
+		aboard.clear(); jumped.clear();
+		for (ServerPlayer p : players) { p.teleportTo(level, routeA.x, routeA.y, routeA.z, Set.of(), yaw, 15, true); p.getAttribute(Attributes.CAMERA_DISTANCE).setBaseValue(24); aboard.add(p.getUUID()); }
+		plane = Vehicle.spawn(level, "avion", routeA.x, routeA.y, routeA.z, yaw);
+		for (ServerPlayer p : players) { p.startRiding(plane, true, false); title(p, "Elige dónde saltar", "Pulsa espacio cuando quieras"); }
+	}
+	private void fly() {
+		if (plane == null) return;
+		air++;
+		Vec3 at = routeA.lerp(routeB, Math.min(1, air / (double) FLIGHT));
+		plane.setPos(at.x, at.y, at.z);
+		for (ServerPlayer p : List.copyOf(all())) {
+			if (!aboard.contains(p.getUUID())) continue;
+			if (p.getVehicle() == plane) plane.positionRider(p);
+			if (!p.isAlive()) aboard.remove(p.getUUID());
+			else if (p.getVehicle() != plane || air > 25 && p.getLastClientInput().jump() || air >= FLIGHT || plane.isRemoved()) drop(p);
+			else if (air % 20 == 0) p.sendOverlayMessage(Component.literal("El avión sale de la isla en " + (FLIGHT - air) / 20 + " s"));
+		}
+		if (air >= FLIGHT + 60 || plane.isRemoved()) land();
+	}
+	private void land() { if (plane != null) plane.discard(); plane = null; aboard.clear(); }
+	private void drop(ServerPlayer p) {
+		aboard.remove(p.getUUID()); p.stopRiding(); p.getAttribute(Attributes.CAMERA_DISTANCE).setBaseValue(4);
+		p.teleportTo(level, plane.getX(), plane.getY() - 6, plane.getZ(), Set.of(), p.getYRot(), 25, true);
+		p.setItemSlot(EquipmentSlot.CHEST, new ItemStack(Items.ELYTRA));
+		p.startFallFlying(); jumped.put(p.getUUID(), server.getTickCount());
+		title(p, "", "Apunta a donde quieras caer");
+	}
+	private void park() {
+		rides.forEach(v -> v.discard()); rides.clear();
+		for (Island.Ride r : map.rides) rides.add(Vehicle.spawn(level, r.kind(), r.x(), r.y(), r.z(), r.yaw()));
 	}
 
 	// Consultas para las pruebas
@@ -103,7 +156,8 @@ public final class Royale extends Game {
 
 	/** Elegido desde el menú: cuenta atrás directa y, al terminar, vuelta al lobby. */
 	void begin() { fromLobby = true; state = State.COUNTDOWN; timer = 200; }
-	@Override void stop() { for (BlockPos d : drops) level.setBlock(d, Blocks.AIR.defaultBlockState(), 3); }
+	@Override public boolean canFight(ServerPlayer p) { return !aboard.contains(p.getUUID()); }
+	@Override void stop() { land(); hold(level, -Island.R, -Island.R, Island.R, Island.R, false); for (BlockPos d : drops) level.setBlock(d, Blocks.AIR.defaultBlockState(), 3); }
 
 	// ---- mapa ----
 	@Override Net.MapImage drawMap() { return map("plano-royale", () -> MapDraw.draw(level, "La isla", -Island.R, -Island.R, 2 * Island.R + 1, 2 * Island.R + 1, 130, false)); }
@@ -111,6 +165,8 @@ public final class Royale extends Game {
 		List<Net.Mark> out = new ArrayList<>();
 		for (Island.Place q : Island.PLACES) out.add(new Net.Mark(Net.PLACE, q.x(), q.z(), q.name()));
 		for (BlockPos d : drops) out.add(new Net.Mark(Net.DROP, d.getX(), d.getZ(), "Suministros"));
+		if (aboard.contains(p.getUUID())) out.add(new Net.Mark(Net.ROUTE, (float) routeA.x, (float) routeA.z, Math.round(routeB.x) + "," + Math.round(routeB.z)));
+		for (Vehicle v : rides) if (!v.isRemoved() && v != p.getVehicle() && v.distanceTo(p) < 70) out.add(new Net.Mark(Net.RIDE, (float) v.getX(), (float) v.getZ(), v.kind.name()));
 		var b = level.getWorldBorder();
 		if (state == State.PLAY && phase < WAIT.length && (closing || phase > 0)) out.add(new Net.Mark(Net.ZONE, (float) b.getCenterX(), (float) b.getCenterZ(), "" + SIZE[phase + 1]));
 		return out;
@@ -123,27 +179,21 @@ public final class Royale extends Game {
 		crates.clear(); map.crates.forEach(c -> crates.put(c.pos(), c.tier()));
 		playing.clear(); gliding.clear(); awake.clear();
 		var players = List.copyOf(all());
-		started = players.size(); jump = server.getTickCount();
-		double a = rnd.nextDouble() * Math.PI * 2;
-		for (int i = 0; i < players.size(); i++) {
-			ServerPlayer p = players.get(i);
+		started = players.size();
+		for (ServerPlayer p : players) {
 			playing.add(p.getUUID()); gliding.add(p.getUUID()); kills.put(p.getUUID(), 0);
 			p.getInventory().clearContent();
 			extra(p);
 			p.setGameMode(GameType.ADVENTURE);
 			p.setHealth(p.getMaxHealth());
-			double off = (i - (players.size() - 1) / 2.0) * 9; // en fila, como al saltar de un avión
-			float yaw = (float) Math.toDegrees(a) + 90;
-			p.teleportTo(level, Math.cos(a) * 120 - Math.sin(a) * off, 205, Math.sin(a) * 120 + Math.cos(a) * off, Set.of(), yaw, 25, true);
-			p.setItemSlot(EquipmentSlot.CHEST, new ItemStack(Items.ELYTRA));
-			p.startFallFlying();
-			title(p, "¡Salta!", "Apunta a donde quieras caer");
 		}
+		park(); takeOff(players);
 	}
 
 	/** Mientras planea no recibe daño; al tocar suelo o agua pierde el planeador. */
 	private void glide(ServerPlayer p) {
-		if (server.getTickCount() - jump < 20) { if (!p.isFallFlying()) p.startFallFlying(); return; } // aún puede constar en el suelo de la sala
+		if (aboard.contains(p.getUUID())) return;
+		if (server.getTickCount() - jumped.getOrDefault(p.getUUID(), 0) < 20) { if (!p.isFallFlying()) p.startFallFlying(); return; } // aún puede constar en el suelo de la sala
 		if (p.onGround() || p.isInWater()) {
 			gliding.remove(p.getUUID());
 			p.setItemSlot(EquipmentSlot.CHEST, ItemStack.EMPTY);
@@ -233,6 +283,7 @@ public final class Royale extends Game {
 
 	private void reset() {
 		if (fromLobby) { timer = 200; change("lobby"); return; }
+		land(); rides.forEach(v -> v.discard()); rides.clear();
 		state = State.LOBBY; playing.clear(); gliding.clear();
 		husks.forEach(h -> h.discard()); husks.clear();
 		for (BlockPos d : drops) level.setBlock(d, Blocks.AIR.defaultBlockState(), 3);
@@ -284,6 +335,7 @@ public final class Royale extends Game {
 		if (state == State.COUNTDOWN) { if (timer <= 0) start(); else if (timer % 20 == 0 && timer <= 100) all().forEach(p -> title(p, "" + timer / 20, "")); }
 		if (state == State.END && timer <= 0) reset();
 		if (state == State.PLAY) {
+			fly();
 			var players = alive();
 			for (ServerPlayer p : players) if (gliding.contains(p.getUUID())) glide(p);
 			if (timer <= 0) zone();

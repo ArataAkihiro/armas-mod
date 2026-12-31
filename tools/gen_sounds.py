@@ -27,6 +27,16 @@ S = {'shot_ar': shot(.55, 3800, .9, 95, 22, .16), 'shot_smg': shot(.38, 4600, .7
      'shot_sr': shot(1.4, 2700, 1.2, 58, 9, .34), 'shot_sg': shot(.95, 2100, .7, 62, 12, .26), 'shot_lmg': shot(.6, 3100, .9, 78, 19, .18), 'shot_silenced': noise(.2, 300, 2600, 38) * .55 + 0,
      'mag_out': seq((0, 1500, .8), (.09, 800, .6)), 'mag_in': seq((0, 700, .9), (.05, 1300, .6), (.26, 1900, .8), (.36, 1500, .9)), 'empty': seq((0, 2300, .7)),
      'bolt': seq((0, 1700, .7), (.14, 1200, .7), (.34, 1400, .7), (.46, 1900, .8))}
+def loop(d, hz, parts, grit, lo, hi): # periodos enteros y ruido por FFT: se repite sin costura
+    k = t(d); x = sum(g * np.sin(2 * np.pi * round(hz * m * d) / d * k) for m, g in parts); n = band(rng.standard_normal(len(k)), lo, hi); n /= np.abs(n).max()
+    return np.tanh((x + grit * n * (1 + .6 * np.sin(2 * np.pi * round(hz * d) / d * k))) * 1.3)
+def whistle(*notes):
+    x = np.zeros(10); at = 0
+    for d, a, b in notes:
+        k = t(d); f = a + (b - a) * k / d; w = np.sin(2 * np.pi * np.cumsum(f) / R + .25 * np.sin(2 * np.pi * 6 * k)) * np.minimum(1, np.minimum(k * 60, (d - k) * 40)); x = add(x, w + .05 * noise(d, a * .8, b * 1.6, 0), at); at += d + .04
+    return x
+S.update({'engine': loop(1.2, 46, ((1, .8), (2, .6), (3, .35), (4.5, .2), (6, .12)), .5, 80, 1400), 'plane': loop(2, 62, ((1, .7), (1.03, .5), (2, .5), (3, .3), (4, .15)), .7, 90, 1800),
+          'whistle1': whistle((.22, 1500, 2300), (.34, 2300, 1300)), 'whistle2': whistle((.16, 1900, 1900), (.16, 1900, 1900), (.3, 2500, 2500)), 'whistle3': whistle((.5, 1200, 2600))})
 subt = {'mag_out': 'Recarga', 'mag_in': 'Recarga', 'empty': 'Arma vacía', 'bolt': 'Cerrojo'}
 for n, x in S.items():
     x = x / np.abs(x).max() * .95; sf.write(f'{OUT}/sounds/{n}.ogg', x.astype('float32'), R, format='OGG', subtype='VORBIS'); assert np.isfinite(x).all()

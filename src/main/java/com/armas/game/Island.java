@@ -35,11 +35,49 @@ final class Island {
 		heights(); terrain();
 		for (int i = 0; i < PLACES.size(); i++) { Place a = PLACES.get(i); if (a.kind.equals("ciudad")) continue; road(a.x, a.z, 0, 0); }
 		for (Place p : PLACES) place(p);
-		nature(); lobby(); refill();
+		nature(); lobby(); refill(); parking();
 	}
 
 	int ground(int x, int z) { return height[Math.clamp(x + R, 0, 2 * R)][Math.clamp(z + R, 0, 2 * R)]; }
 	void refill() { for (Crate c : crates) level.setBlock(c.pos, Blocks.BARREL.defaultBlockState(), 18); }
+
+	// ---- vehículos ----
+	record Ride(String kind, double x, double y, double z, float yaw) {}
+	final List<Ride> rides = new ArrayList<>();
+	private boolean clear(int x, int z) {
+		int g = ground(x, z);
+		for (int dx = -2; dx <= 2; dx++) for (int dz = -2; dz <= 2; dz++) if (ground(x + dx, z + dz) != g || !level.getBlockState(new BlockPos(x + dx, g + 1, z + dz)).isAir() || !level.getBlockState(new BlockPos(x + dx, g + 2, z + dz)).isAir()) return false;
+		for (int y = 3; y < 24; y++) if (!level.getBlockState(new BlockPos(x, g + y, z)).isAir()) return false; // ni dentro de un edificio ni bajo un árbol
+		return g > SEA;
+	}
+	/** Sitio para arrancar: los primeros metros hacia (dx, dz) sin paredes ni cortes en el terreno. */
+	private boolean ahead(int x, int z, double dx, double dz) {
+		int last = ground(x, z);
+		for (int i = 1; i <= 9; i++) for (int s = -1; s <= 1; s++) {
+			int ax = (int) Math.round(x + dx * i - dz * s), az = (int) Math.round(z + dz * i + dx * s), g = ground(ax, az);
+			if (Math.abs(g - last) > 1 || !level.getBlockState(new BlockPos(ax, g + 1, az)).isAir() || !level.getBlockState(new BlockPos(ax, g + 2, az)).isAir()) return false;
+			if (s == 1) last = g;
+		}
+		return true;
+	}
+	/** Un coche a la salida de cada lugar, una moto a mitad de camino y barcas en la costa, con la proa hacia el mar. */
+	private void parking() {
+		for (Place p : PLACES) {
+			if (p.kind.equals("ciudad")) continue;
+			int n = (int) Math.hypot(p.x, p.z), from = 38;
+			for (String kind : new String[] {"coche", "moto"}) for (int i = from; i < n - 32; i++) {
+				double bend = Math.sin(i * Math.PI / n) * 9;
+				int x = (int) (p.x - p.x * i / (double) n + bend), z = (int) (p.z - p.z * i / (double) n - bend);
+				if (!clear(x, z) || !ahead(x, z, -p.x / (double) n, -p.z / (double) n)) continue;
+				rides.add(new Ride(kind, x + .5, ground(x, z) + 1, z + .5, (float) Math.toDegrees(Math.atan2(p.x, -p.z)))); from = i + 12; break;
+			}
+		}
+		for (int k = 0; k < 6; k++) for (int r = 125; r < R - 4; r++) {
+			double a = k * Math.PI / 3 + .4; int x = (int) (Math.cos(a) * r), z = (int) (Math.sin(a) * r);
+			if (ground(x, z) > SEA - 3 || ground((int) (Math.cos(a) * (r + 2)), (int) (Math.sin(a) * (r + 2))) > SEA - 3 || !level.getBlockState(new BlockPos(x, SEA + 2, z)).isAir()) continue;
+			rides.add(new Ride("barca", x + .5, SEA + .6, z + .5, (float) Math.toDegrees(Math.atan2(-Math.cos(a), Math.sin(a))))); break;
+		}
+	}
 
 	// ---- terreno ----
 	private void heights() {

@@ -1,69 +1,31 @@
 package com.armas.game;
 
-import java.util.ArrayList;
-import java.util.List;
-import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.item.DyeColor;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
-import net.minecraft.world.level.block.Rotation;
-import net.minecraft.world.level.block.StairBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
-import net.minecraft.world.level.block.state.properties.Half;
-import net.minecraft.world.level.block.state.properties.SlabType;
-import net.minecraft.world.phys.Vec3;
 
-/**
- * "Zona de pruebas": barrio de los 50 en un campo de pruebas. Dos casas enfrentadas con garaje, balcón y jardín.
- * Se dibuja el lado oeste y se gira 180 grados para el este, así ningún lado tiene ventaja.
- */
-public final class Arena {
-	public static final int Y = 64, X = 52, Z = 63, PLOT = 42, OUT = 16;
-	public final List<Vec3> spawns = new ArrayList<>();
-	private final ServerLevel level;
-	private final RandomSource rnd;
-	private final List<BlockPos> connect = new ArrayList<>();
-	private boolean east;
-	private int oz;
+/** "Zona de pruebas": barrio de los 50 en un campo de pruebas. Dos casas enfrentadas con garaje, balcón y jardín. */
+final class Arena extends Field {
+	private static final int X = 52, Z = 63, PLOT = 42, OUT = 16;
+	Arena(ServerLevel level, RandomSource rnd) { super(level, rnd, "zona", X, Z, Y + 26); }
 
-	private Arena(ServerLevel level, RandomSource rnd) { this.level = level; this.rnd = rnd; }
-
-	public static Arena build(ServerLevel level, RandomSource rnd) {
-		Arena a = new Arena(level, rnd);
-		a.desert();
-		a.street();
+	@Override protected void draw() {
+		desert();
+		street();
 		DyeColor[][] colors = {{DyeColor.LIME, DyeColor.PINK}, {DyeColor.YELLOW, DyeColor.LIGHT_BLUE}, {DyeColor.ORANGE, DyeColor.CYAN}};
 		for (int plot = -1; plot <= 1; plot++) {
-			a.oz = plot * PLOT;
-			for (boolean e : new boolean[] {false, true}) { a.east = e; DyeColor c = colors[plot + 1][e ? 1 : 0]; a.house(c); a.garage(c); a.yards(); a.alley(plot); }
-			a.east = false;
-			if (plot == 0) a.vehicles(); else a.checkpoint(plot);
+			oz = plot * PLOT;
+			for (boolean e : new boolean[] {false, true}) { east = e; DyeColor c = colors[plot + 1][e ? 1 : 0]; house(c); garage(c); yards(); alley(plot); }
+			east = false;
+			if (plot == 0) vehicles(); else checkpoint(plot);
 		}
-		a.oz = 0;
-		a.finish();
-		return a;
 	}
-
-	// ---- utilidades ----
-	private void set(int x, int y, int z, BlockState s) {
-		if (east) { x = -x; z = -z; s = s.rotate(Rotation.CLOCKWISE_180); }
-		BlockPos p = new BlockPos(x, Y + y, z + oz);
-		level.setBlock(p, s, Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE);
-		if (!s.isAir() && (s.hasProperty(BlockStateProperties.NORTH) || s.getBlock() instanceof StairBlock)) connect.add(p);
-	}
-	private void set(int x, int y, int z, Block b) { set(x, y, z, b.defaultBlockState()); }
-	private void fill(int x0, int y0, int z0, int x1, int y1, int z1, BlockState s) {
-		for (int x = x0; x <= x1; x++) for (int y = y0; y <= y1; y++) for (int z = z0; z <= z1; z++) set(x, y, z, s);
-	}
-	private void fill(int x0, int y0, int z0, int x1, int y1, int z1, Block b) { fill(x0, y0, z0, x1, y1, z1, b.defaultBlockState()); }
-	private static BlockState stair(Block b, Direction up) { return b.defaultBlockState().setValue(BlockStateProperties.HORIZONTAL_FACING, up); }
-	private static BlockState under(Block b, Direction up) { return stair(b, up).setValue(BlockStateProperties.HALF, Half.TOP); }
-	private static BlockState top(Block slab) { return slab.defaultBlockState().setValue(BlockStateProperties.SLAB_TYPE, SlabType.TOP); }
-	private static Block color(DyeColor c) { return Blocks.CONCRETE.pick(c); }
+	@Override protected boolean hidden(int x, int z) { return Math.abs(x) > 9 || Math.abs(z) > 14; } // nunca en mitad de la calle
 
 	// ---- entorno ----
 	private void desert() {
@@ -173,15 +135,6 @@ public final class Arena {
 		fill(-13, 5, 10, -12, 5, 12, Blocks.SPRUCE_PLANKS); // cobertura en el techo
 	}
 
-	/** Coche clásico de 6x3 con el morro hacia +x. */
-	private void car(int x, int z, DyeColor c) {
-		fill(x, 0, z, x + 5, 0, z + 2, color(c));
-		for (int dz = 0; dz <= 2; dz += 2) { set(x + 1, 0, z + dz, color(DyeColor.BLACK)); set(x + 4, 0, z + dz, color(DyeColor.BLACK)); }
-		fill(x + 1, 1, z, x + 3, 1, z + 2, Blocks.STAINED_GLASS.pick(DyeColor.LIGHT_GRAY));
-		for (int dz = 0; dz <= 2; dz++) set(x + 4, 1, z + dz, stair(Blocks.CONCRETE_STAIRS.pick(c), Direction.WEST));
-		fill(x + 1, 2, z, x + 3, 2, z + 2, Blocks.CONCRETE_SLAB.pick(c));
-	}
-
 	private void yards() {
 		// Delante: vallita, buzón y setos
 		for (int z = -18; z <= 18; z++) if ((z < -4 || z > 1) && (z < 8 || z > 15)) set(-9, 0, z, z % 5 == 0 ? Blocks.OAK_LEAVES : Blocks.BIRCH_FENCE);
@@ -251,19 +204,5 @@ public final class Arena {
 		car(1, -14, DyeColor.CYAN);
 		east = true; car(1, -14, DyeColor.GREEN); east = false;
 		fill(-5, 0, -16, -4, 1, -15, Blocks.SPRUCE_PLANKS); fill(4, 0, 15, 5, 1, 16, Blocks.SPRUCE_PLANKS);
-	}
-
-	private void finish() {
-		// Vallas, rejas y escaleras se conectan cuando ya está todo puesto
-		for (BlockPos p : connect) {
-			BlockState s = level.getBlockState(p), n = Block.updateFromNeighbourShapes(s, level, p);
-			if (n != s && !n.isAir()) level.setBlock(p, n, Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE);
-		}
-		for (int x = -X + 2; x <= X - 2; x += 2) for (int z = -Z + 2; z <= Z - 2; z += 2) {
-			BlockPos p = new BlockPos(x, Y, z);
-			boolean floor = level.getBlockState(p.below()).isCollisionShapeFullBlock(level, p.below());
-			boolean hidden = Math.abs(x) > 9 || Math.abs(z) > 14; // nunca en mitad de la calle
-			if (floor && hidden && level.getBlockState(p).isAir() && level.getBlockState(p.above()).isAir()) spawns.add(new Vec3(x + .5, Y, z + .5));
-		}
 	}
 }

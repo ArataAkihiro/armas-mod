@@ -10,12 +10,12 @@ Shooter para jugar con amigos sobre Minecraft Java 26.3 (Fabric): 48 armas, acce
 Se instala en `%APPDATA%\.armas`, separado de tus otros mundos y mods. Las actualizaciones se avisan en el menú.
 
 ## Jugar con amigos
-Uno pulsa **Crear partida** y aparece en el lobby. Con **N**, el anfitrión elige el modo (todos contra todos, carrera de armas, zombies o battle royale) y todos pasan a él sin desconectarse. Con Esc sale el botón **Copiar dirección** (`….e4mc.link`): los demás entran con **Unirse a un amigo** y esa dirección. Todos necesitáis la misma versión.
+Uno pulsa **Crear partida** y aparece en el lobby. Con **N**, el anfitrión elige el modo (todos contra todos, duelo por equipos, carrera de armas, prop hunt, zombies o battle royale) y el mapa de tiroteo y todos pasan a él sin desconectarse. Con Esc sale el botón **Copiar dirección** (`….e4mc.link`): los demás entran con **Unirse a un amigo** y esa dirección. Todos necesitáis la misma versión.
 
 Con **E** o **B** se abre el equipo: personaje, armas con sus accesorios y mochila. En el lobby y en todos contra todos también se eligen ahí las armas.
 
 ## Controles
-Clic izquierdo dispara, clic derecho apunta, R recarga. F coge o cambia lo que miras en el suelo. M abre el mapa y N, el selector de modos (anfitrión). Teclas 1 y 2: armas principales; 3: pistola; 4: vendas; 5: botiquines. G lanza una granada, V golpea y X cambia el modo de disparo. Z te tumba y agacharse corriendo te desliza. Al acabar una partida, vota la siguiente con 1, 2 o 3. En zombies, agáchate junto a un compañero caído para reanimarlo. H oculta o muestra la ayuda de teclas. En el equipo, clic en un accesorio lo pone y clic en su ranura lo quita; también se puede arrastrar. Tab muestra los jugadores.
+Clic izquierdo dispara, clic derecho apunta, R recarga. F coge o cambia lo que miras en el suelo. M abre el mapa y N, el selector de modos (anfitrión). Teclas 1 y 2: armas principales; 3: pistola; 4: vendas; 5: botiquines. Q y C te inclinan a los lados para asomarte. F también sube y baja de coches, motos y barcas. G lanza una granada, V golpea y X cambia el modo de disparo. Z te tumba y agacharse corriendo te desliza. Al acabar una partida, vota la siguiente con 1, 2 o 3. En battle royale saltas del avión con espacio. En prop hunt, la presa copia el bloque que mira con clic derecho, se fija con clic izquierdo, silba con G y deja un señuelo con V. En zombies, agáchate junto a un compañero caído para reanimarlo. H oculta o muestra la ayuda de teclas. En el equipo, clic en un accesorio lo pone y clic en su ranura lo quita; también se puede arrastrar. Tab muestra los jugadores.
 
 ## Desarrollo
 - `python tools/gen_assets.py`: regenera armas, modelos y textos. La tabla de armas está al principio.

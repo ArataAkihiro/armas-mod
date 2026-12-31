@@ -11,7 +11,7 @@ public final class Sounds {
 	private static final Map<String, SoundEvent> ALL = new HashMap<>();
 
 	static void register() {
-		for (String n : new String[] {"shot_ar", "shot_smg", "shot_pistol", "shot_dmr", "shot_sr", "shot_sg", "shot_lmg", "shot_silenced", "mag_out", "mag_in", "empty", "bolt"})
+		for (String n : new String[] {"shot_ar", "shot_smg", "shot_pistol", "shot_dmr", "shot_sr", "shot_sg", "shot_lmg", "shot_silenced", "mag_out", "mag_in", "empty", "bolt", "engine", "plane", "whistle1", "whistle2", "whistle3"})
 			ALL.put(n, Registry.register(BuiltInRegistries.SOUND_EVENT, Armas.id(n), SoundEvent.createVariableRangeEvent(Armas.id(n))));
 	}
 

@@ -29,7 +29,11 @@ public final class Ffa extends Game {
 	private static final int TARGET = 20;
 	private static final String[] RACE = {"p92", "uzi", "s1897", "ump45", "akm", "p90", "m416", "s12k", "mini14", "beryl", "m249", "slr", "kar98k", "deagle", "r1895"};
 
-	private final Arena arena;
+	private Field arena;
+	/** Mapa elegido por el anfitrión; vacío, uno distinto al azar en cada partida. */
+	public static String wanted = "";
+	private static String lastMap = "";
+	public Field field() { return arena; }
 	private final Map<UUID, Integer> kills = new HashMap<>();
 	private final boolean race, duel;
 	private int restartAt = -1;
@@ -43,14 +47,30 @@ public final class Ffa extends Game {
 	Ffa(MinecraftServer server, String mode) {
 		super(server, "ffa");
 		this.race = mode.equals("race"); this.duel = mode.equals("duel");
-		this.arena = map("ffa", () -> Arena.build(level, rnd));
-		drawMap(); // con el terreno recién hecho aún en memoria
+		level.getWorldBorder().setSize(5.9e7); // el prop hunt lo encoge
+		pickMap();
+	}
+
+	private void pickMap() {
+		var ids = new ArrayList<>(Field.IDS); ids.remove(lastMap);
+		String id = Field.IDS.contains(wanted) ? wanted : ids.get(rnd.nextInt(ids.size()));
+		lastMap = id;
+		ground.values().forEach(l -> l.forEach(e -> e.discard())); ground.clear();
+		if (arena != null) arena.hold(false);
+		arena = map("campo-" + id, () -> Field.build(id, level, rnd));
+		arena.hold(true);
+		redraw(); drawMap(); // con el terreno recién hecho aún en memoria
+		// Quien reaparece ya lo hace en este mapa: así no carga antes el otro
+		server.setRespawnData(net.minecraft.world.level.storage.LevelData.RespawnData.of(level.dimension(), net.minecraft.core.BlockPos.containing(arena.spawns.getFirst()), 0, 0));
+		recent.clear(); spots.clear();
 		for (int i = 0; i < 4000 && spots.size() < 45; i++) {
 			Vec3 c = arena.spawns.get(rnd.nextInt(arena.spawns.size()));
 			if (spots.stream().allMatch(s -> s.distanceToSqr(c) > 81)) spots.add(c);
 		}
 		scatter();
 	}
+
+	@Override void stop() { arena.hold(false); }
 
 	// ---- equipos ----
 	private static final int TEAM_TARGET = 40;
@@ -64,7 +84,7 @@ public final class Ffa extends Game {
 	@Override String teamName(ServerPlayer p) { return !duel ? "armas" : side(p) == 0 ? "armas_rojo" : "armas_azul"; }
 	@Override List<ServerPlayer> mates(ServerPlayer p) { return duel ? server.getPlayerList().getPlayers().stream().filter(o -> side(o) == side(p)).toList() : List.of(); }
 	/** Cada equipo sale por su extremo del mapa; cambian de lado en cada partida. */
-	public boolean home(ServerPlayer p, Vec3 at) { return (side(p) == 0) != swapped ? at.z < -Arena.Z / 3.0 : at.z > Arena.Z / 3.0; }
+	public boolean home(ServerPlayer p, Vec3 at) { return (side(p) == 0) != swapped ? at.z < -arena.halfZ / 3.0 : at.z > arena.halfZ / 3.0; }
 
 	// ---- rachas ----
 	private record Turret(net.minecraft.world.entity.Mob body, ServerPlayer owner, int until) {}
@@ -158,7 +178,7 @@ public final class Ffa extends Game {
 		kills.put(p.getUUID(), 0);
 		p.setGameMode(GameType.ADVENTURE);
 		spawn(p);
-		title(p, race ? "Carrera de armas" : duel ? "Equipo " + (side(p) == 0 ? "rojo" : "azul") : "Todos contra todos", race ? "Cada baja te da otra arma" : "Pulsa B para elegir armas");
+		title(p, race ? "Carrera de armas" : duel ? "Equipo " + (side(p) == 0 ? "rojo" : "azul") : "Todos contra todos", Field.title(arena.id) + " · " + (race ? "Cada baja te da otra arma" : "Pulsa B para elegir armas"));
 		board();
 	}
 
@@ -228,7 +248,7 @@ public final class Ffa extends Game {
 		p.getInventory().setItem(18 + slot, new ItemStack(Armas.ITEMS.get("ammo_" + gun.stats.ammo()), 99));
 	}
 
-	@Override Net.MapImage drawMap() { return map("plano-ffa", () -> MapDraw.draw(level, "Zona de pruebas", -Arena.X - 8, -Arena.Z - 8, 2 * Arena.X + 17, 2 * Arena.Z + 17, Arena.Y + 26, false)); }
+	@Override Net.MapImage drawMap() { return map("plano-" + arena.id, () -> MapDraw.draw(level, Field.title(arena.id), arena.cx - arena.halfX - 8, -arena.halfZ - 8, 2 * arena.halfX + 17, 2 * arena.halfZ + 17, arena.planTop, false)); }
 
 	@Override void death(LivingEntity victim, ServerPlayer killer) {
 		if (victim instanceof ServerPlayer) avoid(victim.position());
@@ -262,7 +282,7 @@ public final class Ffa extends Game {
 			restartAt = -1;
 			swapped = !swapped; score[0] = score[1] = 0; streaks.clear(); radar.clear(); cams.clear();
 			turrets.forEach(q -> q.body.discard()); turrets.clear();
-			scatter();
+			pickMap();
 			for (ServerPlayer p : players) { kills.put(p.getUUID(), 0); if (p.isAlive()) spawn(p); }
 			board();
 		}
@@ -275,7 +295,7 @@ public final class Ffa extends Game {
 			place(at);
 		}
 		for (ServerPlayer p : players) {
-			if (p.isAlive() && p.getY() < Arena.Y - 12) p.teleportTo(0.5, Arena.Y + 11, 0.5);
+			if (p.isAlive() && !p.isSpectator() && p.getY() < Field.Y - 12) spawn(p);
 		}
 	}
 

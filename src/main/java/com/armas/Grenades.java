@@ -45,7 +45,7 @@ public final class Grenades {
 	}
 
 	static void toss(ServerPlayer p, ItemStack s) {
-		if (!(s.getItem() instanceof ThrowItem t) || !p.isAlive() || p.isSpectator() || p.getCooldowns().isOnCooldown(s) || Game.active() && !Game.current().canFight(p)) return;
+		if (!(s.getItem() instanceof ThrowItem t) || !p.isAlive() || p.isSpectator() || p.getCooldowns().isOnCooldown(s) || Vehicle.busy(p) || Game.active() && !Game.current().canFight(p)) return;
 		p.getCooldowns().addCooldown(s, 16);
 		ItemStack one = new ItemStack(s.getItem());
 		one.set(Armas.LIVE, true);
@@ -96,6 +96,11 @@ public final class Grenades {
 		for (double h : new double[] {.2, .9}) if (l.clip(new ClipContext(at, e.position().add(0, e.getBbHeight() * h, 0), ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, CollisionContext.empty())).getType() == HitResult.Type.MISS) return true;
 		return false;
 	}
+	/** Atropellos y vehículos que estallan. */
+	static boolean harm(ServerLevel l, LivingEntity e, ServerPlayer by, float amount, String weapon) {
+		float before = e.getHealth(); hurt(l, e, by, by == null ? l.damageSources().generic() : l.damageSources().playerAttack(by), amount, weapon);
+		return e.getHealth() < before;
+	}
 	private static void hurt(ServerLevel l, LivingEntity e, Entity owner, net.minecraft.world.damagesource.DamageSource src, float amount, String weapon) {
 		Combat.weapon = weapon; Combat.lastHead = false;
 		try {
@@ -109,6 +114,7 @@ public final class Grenades {
 		l.sendParticles(ParticleTypes.EXPLOSION, true, true, at.x, at.y, at.z, 6, radius / 5, radius / 6, radius / 5, 0);
 		l.sendParticles(ParticleTypes.LARGE_SMOKE, true, true, at.x, at.y, at.z, 24, radius / 4, .6, radius / 4, .03);
 		sound(l, at, SoundEvents.GENERIC_EXPLODE.value(), 4, 1);
+		for (Vehicle v : l.getEntitiesOfClass(Vehicle.class, AABB.ofSize(at, radius * 2, radius * 2, radius * 2))) v.damage((float) Math.max(0, damage * 3 * (1 - .7 * v.position().distanceTo(at) / radius)), owner instanceof ServerPlayer p ? p : null);
 		for (LivingEntity e : near(l, at, radius)) if (e != owner && sees(l, at, e) || e == owner && owner instanceof ServerPlayer) hurt(l, e, owner, l.damageSources().explosion(owner, owner), (float) (damage * (1 - .8 * e.position().distanceTo(at) / radius)) * (e == owner ? .6f : 1), weapon);
 	}
 

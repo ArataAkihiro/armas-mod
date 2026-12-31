@@ -36,7 +36,7 @@ public class MapScreen extends UiScreen {
 		Ui.text(g, "LEYENDA", lx + 6, ly + 6, .85f, Ui.GOLD, 0); ly += 20;
 		var kinds = MapView.marks.stream().map(k -> k.kind()).distinct().toList();
 		record Row(int kind, int color, String text) {}
-		for (Row r : List.of(new Row(-1, Ui.GOLD, "Tú"), new Row(Net.MATE, Ui.BLUE, "Compañeros"), new Row(Net.ENEMY, Ui.RED, "Enemigos"), new Row(Net.SHOP, Ui.GREEN, "Compras"), new Row(Net.DOOR, Ui.GOLD, "Puerta y precio"), new Row(Net.DROP, Ui.GOLD, "Suministros"), new Row(Net.ZONE, Ui.WHITE, "Próxima zona"))) {
+		for (Row r : List.of(new Row(-1, Ui.GOLD, "Tú"), new Row(Net.MATE, Ui.BLUE, "Compañeros"), new Row(Net.ENEMY, Ui.RED, "Enemigos"), new Row(Net.SHOP, Ui.GREEN, "Compras"), new Row(Net.DOOR, Ui.GOLD, "Puerta y precio"), new Row(Net.DROP, Ui.GOLD, "Suministros"), new Row(Net.ZONE, Ui.WHITE, "Próxima zona"), new Row(Net.RIDE, Ui.GREEN, "Vehículos cercanos"), new Row(Net.ROUTE, Ui.WHITE, "Ruta del avión"), new Row(Net.CLUE, Ui.GOLD, "Silbido de una presa"))) {
 			if (r.kind >= 0 && !kinds.contains(r.kind)) continue;
 			g.fill(lx + 6, ly + 1, lx + 11, ly + 6, r.color); Ui.text(g, r.text, lx + 16, ly, .8f, Ui.WHITE, 0); ly += 12;
 		}

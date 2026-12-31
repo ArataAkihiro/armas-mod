@@ -45,6 +45,17 @@ public final class KeyGuide {
 		if (p.isSpectator()) { add(r, o.keyUp, "moverte"); add(r, GunClient.MAP, "mapa"); add(r, o.keyPlayerList, "jugadores"); return r; }
 		if (GunClient.downed()) { add(r, o.keyUp, "arrastrarte"); add(r, GunClient.MAP, "mapa"); return r; }
 		if (p.isFallFlying()) { r.add(new Row("Ratón", "dirigir la caída")); add(r, GunClient.MAP, "mapa"); return r; }
+		var car = GunClient.vehicle(); String ride = name(o.keySwapOffhand);
+		if (car != null && car.plane()) { add(r, o.keyJump, "saltar"); r.add(new Row("Ratón", "mirar")); add(r, GunClient.MAP, "ver la ruta"); return r; }
+		if (Disguise.mine()) {
+			add(r, o.keyUse, "copiar el bloque que miras"); add(r, o.keyAttack, "fijarte o soltarte"); add(r, GunClient.THROW, "silbar (+3 puntos)"); add(r, GunClient.MELEE, "poner un señuelo"); add(r, GunClient.MAP, "mapa");
+			return r;
+		}
+		if (car != null && car.getControllingPassenger() == p) {
+			r.add(new Row(name(o.keyUp) + " / " + name(o.keyDown), "acelerar y dar marcha atrás")); r.add(new Row(name(o.keyLeft) + " / " + name(o.keyRight), "girar")); add(r, o.keyJump, "freno"); r.add(new Row(ride, "bajarte")); add(r, GunClient.MAP, "mapa");
+			return r;
+		}
+		if (car != null) r.add(new Row(ride, "bajarte"));
 		var held = p.getMainHandItem().getItem();
 		if (held instanceof GunItem g) {
 			add(r, o.keyAttack, "disparar"); add(r, o.keyUse, "apuntar"); add(r, GunClient.RELOAD, "recargar");
@@ -52,7 +63,8 @@ public final class KeyGuide {
 		} else if (held instanceof HealItem) { add(r, o.keyUse, "mantener para curarte"); r.add(new Row("1 - 3", "volver al arma")); }
 		else if (held instanceof ThrowItem) { add(r, o.keyAttack, "lanzar"); r.add(new Row("1 - 3", "volver al arma")); }
 		else if (held instanceof MeleeItem) { add(r, o.keyAttack, "golpear"); r.add(new Row("1 - 3", "volver al arma")); }
-		add(r, GunClient.PRONE, GunClient.prone() ? "levantarte" : "tumbarte");
+		if (car == null && held instanceof GunItem) r.add(new Row(name(GunClient.LEAN_LEFT) + " / " + name(GunClient.LEAN_RIGHT), "inclinarte"));
+		if (car == null) add(r, GunClient.PRONE, GunClient.prone() ? "levantarte" : "tumbarte");
 		if (p.isSprinting()) add(r, o.keyShift, "deslizarte");
 		boolean grenade = false, melee = false, heal = false;
 		for (int i = 3; i < 9; i++) { var s = p.getInventory().getItem(i).getItem(); grenade |= s instanceof ThrowItem; melee |= s instanceof MeleeItem; heal |= s instanceof HealItem; }

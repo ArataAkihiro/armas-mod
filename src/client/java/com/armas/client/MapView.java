@@ -43,6 +43,10 @@ public final class MapView {
 		var b = Minecraft.getInstance().level.getWorldBorder();
 		if (b.getSize() < 1000) square(g, x, y, w, h, cx, cz, s, b.getCenterX(), b.getCenterZ(), b.getSize(), Ui.RED);
 		for (Net.Mark m : marks) if (m.kind() == Net.ZONE) try { square(g, x, y, w, h, cx, cz, s, m.x(), m.z(), Double.parseDouble(m.label()), Ui.WHITE); } catch (NumberFormatException e) { /* marca ajena */ }
+		for (Net.Mark m : marks) if (m.kind() == Net.ROUTE) try { // ruta del avión, a puntos
+			String[] q = m.label().split(","); double ex = Double.parseDouble(q[0]), ez = Double.parseDouble(q[1]); int n = 46;
+			for (int i = 0; i <= n; i++) { int rx = (int) (x + w / 2f + (m.x() + (ex - m.x()) * i / n - cx) * s), ry = (int) (y + h / 2f + (m.z() + (ez - m.z()) * i / n - cz) * s); g.fill(rx - 1, ry - 1, rx + 1, ry + 1, i == n ? Ui.RED : Ui.WHITE); }
+		} catch (NumberFormatException | ArrayIndexOutOfBoundsException e) { /* marca ajena */ }
 		Net.Mark near = null; double best = 64; float nx = 0, ny = 0;
 		for (Net.Mark m : marks) {
 			float mx = (float) (x + w / 2f + (m.x() - cx) * s), my = (float) (y + h / 2f + (m.z() - cz) * s);
@@ -55,6 +59,8 @@ public final class MapView {
 				case Net.ENEMY -> dot(g, ix, iy, 2, Ui.RED);
 				case Net.SHOP -> { dot(g, ix, iy, 1, Ui.GREEN); }
 				case Net.DOOR -> { dot(g, ix, iy, 1, Ui.GOLD); }
+				case Net.RIDE -> { g.fill(ix - 3, iy - 2, ix + 3, iy + 2, 0xFF10141A); g.fill(ix - 2, iy - 1, ix + 2, iy + 1, Ui.GREEN); if (big) label(g, m.label(), ix, iy + 4, Ui.GREEN); }
+				case Net.CLUE -> { int r = Math.max(3, Math.round(8 * s)); g.fill(ix - r, iy - r, ix + r, iy + r, 0x50F2A93B); g.outline(ix - r, iy - r, 2 * r, 2 * r, Ui.GOLD); Ui.text(g, "?", ix, iy - 3, .9f, Ui.GOLD, 1); }
 				case Net.DROP -> { dot(g, ix, iy, 2, Ui.GOLD); if (big) label(g, m.label(), ix, iy + 5, Ui.GOLD); }
 				case Net.PLACE -> { if (big) Ui.text(g, m.label().toUpperCase(), ix, iy - 4, map.w() > 250 ? .8f : .6f, 0xE0F4F6F8, 1); }
 				case Net.PING -> { g.fill(ix, iy - 7, ix + 1, iy + 1, Ui.WHITE); g.fill(ix + 1, iy - 7, ix + 6, iy - 3, m.label().equals(p.getScoreboardName()) ? Ui.GOLD : Ui.BLUE); }

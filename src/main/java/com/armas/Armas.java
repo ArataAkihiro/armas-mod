@@ -68,7 +68,9 @@ public class Armas implements ModInitializer {
 		for (String a : new String[] {"granada", "humo", "aturdidora", "molotov"}) item(a, p -> new ThrowItem(a, p.stacksTo(3)));
 		item("cuchillo", p -> new MeleeItem("cuchillo", 8, 10, p.stacksTo(1)));
 		item("sarten", p -> new MeleeItem("sarten", 13, 18, p.stacksTo(1)));
+		for (String a : new String[] {"coche", "moto", "barca", "avion"}) item(a, p -> new Item(p.stacksTo(1))); // dan el modelo y el icono de las bajas
 		Sounds.register();
+		Vehicle.register();
 		Registry.register(BuiltInRegistries.CREATIVE_MODE_TAB, id("main"), FabricCreativeModeTab.builder().title(Component.translatable("itemGroup.armas.main"))
 			.icon(() -> new ItemStack(ITEMS.get("akm"))).displayItems((params, out) -> ITEMS.values().forEach(i -> out.accept(i instanceof GunItem g ? loaded(g) : new ItemStack(i)))).build());
 
@@ -82,6 +84,10 @@ public class Armas implements ModInitializer {
 		ServerPlayNetworking.registerGlobalReceiver(Net.Ping.TYPE, (msg, ctx) -> { if (Game.active()) Game.current().ping(ctx.player(), msg); });
 		ServerPlayNetworking.registerGlobalReceiver(Net.Hand.TYPE, (msg, ctx) -> { if (msg.grenade()) Grenades.quick(ctx.player()); else Combat.melee(ctx.player()); });
 		ServerTickEvents.END_SERVER_TICK.register(Combat::tick);
+		ServerTickEvents.END_SERVER_TICK.register(Stance::tick);
+		ServerPlayNetworking.registerGlobalReceiver(Net.Lean.TYPE, (msg, ctx) -> Stance.lean(ctx.player(), msg.dir()));
+		ServerPlayNetworking.registerGlobalReceiver(Net.Ride.TYPE, (msg, ctx) -> Vehicle.ride(ctx.player(), msg.id()));
+		ServerPlayNetworking.registerGlobalReceiver(Net.Prop.TYPE, (msg, ctx) -> { if (Game.active()) Game.current().prop(ctx.player(), msg.action()); });
 		ServerPlayNetworking.registerGlobalReceiver(Net.Down.TYPE, (msg, ctx) -> Stance.set(ctx.player(), msg.on()));
 		ServerPlayNetworking.registerGlobalReceiver(Net.Vote.TYPE, (msg, ctx) -> com.armas.game.Game.vote(ctx.player(), msg.choice()));
 		ServerTickEvents.END_SERVER_TICK.register(Grenades::tick);

@@ -52,7 +52,7 @@ public final class Combat {
 
 	static void fire(ServerPlayer p, Net.Fire shot) {
 		ItemStack stack = p.getMainHandItem();
-		if (!(stack.getItem() instanceof GunItem gun) || !p.isAlive() || p.isSpectator()) return;
+		if (!(stack.getItem() instanceof GunItem gun) || !p.isAlive() || p.isSpectator() || Vehicle.busy(p)) return;
 		if (com.armas.game.Game.active() && !com.armas.game.Game.current().canFight(p)) return;
 		if (!Float.isFinite(shot.yaw()) || !Float.isFinite(shot.pitch())) return;
 		State st = state(p);
@@ -68,7 +68,7 @@ public final class Combat {
 		boolean silenced = GunItem.has(stack, "silencer") || g.id().equals("vss");
 		double moving = p.getDeltaMovement().horizontalDistance() > .08 || !p.onGround() ? 1.6 : 1;
 		double spread = g.pellets() > 1 ? g.spread() * (shot.aiming() ? .8 : 1) : shot.aiming() ? .06 * moving : g.spread() * moving * (p.getPose() == net.minecraft.world.entity.Pose.SWIMMING ? .5 : p.isCrouching() ? .7 : 1);
-		Vec3 eye = p.getEyePosition();
+		Vec3 eye = p.getEyePosition().add(Stance.shift(p, Stance.lean(p)));
 		List<org.joml.Vector3fc> shots = new ArrayList<>();
 		for (int i = 0; i < g.pellets(); i++) {
 			Bullet b = new Bullet();
@@ -148,7 +148,7 @@ public final class Combat {
 	/** Golpe con lo que lleve en la casilla de cuerpo a cuerpo. */
 	static void melee(ServerPlayer p) {
 		ItemStack s = p.getInventory().getItem(5);
-		if (!(s.getItem() instanceof MeleeItem m) || !p.isAlive() || p.isSpectator() || p.getCooldowns().isOnCooldown(s) || com.armas.game.Game.active() && !com.armas.game.Game.current().canFight(p)) return;
+		if (!(s.getItem() instanceof MeleeItem m) || !p.isAlive() || p.isSpectator() || Vehicle.busy(p) || p.getCooldowns().isOnCooldown(s) || com.armas.game.Game.active() && !com.armas.game.Game.current().canFight(p)) return;
 		p.getCooldowns().addCooldown(s, m.cooldown);
 		Vec3 eye = p.getEyePosition(), to = eye.add(p.getLookAngle().scale(3));
 		sound(p.level(), p, net.minecraft.sounds.SoundEvents.PLAYER_ATTACK_SWEEP, .7f, 1.2f);
@@ -182,14 +182,38 @@ public final class Combat {
 		Vec3 end = block.getType() == HitResult.Type.MISS ? to : block.getLocation();
 		var hit = ProjectileUtil.getEntityHitResult(b.owner, b.pos, end, new AABB(b.pos, end).inflate(1),
 			e -> e instanceof LivingEntity l && l.isAlive() && !e.isSpectator(), b.pos.distanceToSqr(end));
-		if (hit != null && hit.getEntity() instanceof LivingEntity target) {
+		LivingEntity target = null; Vec3 at = end; double near = b.pos.distanceTo(end);
+		if (hit != null && hit.getEntity() instanceof LivingEntity l) {
 			// Punto exacto sobre la caja, no la posición de la entidad.
-			Vec3 at = target.getBoundingBox().inflate(.05).clip(b.pos, end).orElse(hit.getLocation());
-			damage(b, target, at, b.travelled + b.pos.distanceTo(at));
+			target = l; at = l.getBoundingBox().inflate(.05).clip(b.pos, end).orElse(hit.getLocation()); near = b.pos.distanceTo(at);
+		}
+		// Quien se inclina asoma la cabeza fuera de su caja, y una presa disfrazada ocupa el bloque entero
+		for (ServerPlayer o : b.level.players()) {
+			if (o == b.owner || !o.isAlive() || o.isSpectator()) continue;
+			AABB body = com.armas.game.Game.active() ? com.armas.game.Game.current().body(o) : null; Vec3 lean = body == null ? Stance.shift(o, Stance.lean(o)) : Vec3.ZERO;
+			if (body == null && lean == Vec3.ZERO) continue;
+			Vec3 c = o.getEyePosition().add(lean); AABB box = body != null ? body : new AABB(c.x - .25, c.y - .6, c.z - .25, c.x + .25, c.y + .25, c.z + .25);
+			Vec3 p = box.contains(b.pos) ? b.pos : box.clip(b.pos, end).orElse(null);
+			if (p == null || p.distanceTo(b.pos) > near) continue;
+			target = o; near = p.distanceTo(b.pos); at = body != null ? o.position().add(0, .55, 0) : p.subtract(0, lean.y, 0);
+		}
+		// La chapa para lo que haya detrás, pero no protege a quien va dentro
+		Vehicle car = null;
+		for (Vehicle v : b.level.getEntitiesOfClass(Vehicle.class, new AABB(b.pos, end).inflate(1))) {
+			if (v.plane() || v == b.owner.getVehicle() || target != null && target.getVehicle() == v) continue;
+			Vec3 p = v.getBoundingBox().contains(b.pos) ? b.pos : v.getBoundingBox().clip(b.pos, end).orElse(null);
+			if (p != null && p.distanceTo(b.pos) < near) { car = v; near = p.distanceTo(b.pos); at = p; }
+		}
+		if (car != null) {
+			car.damage(b.gun.damage() / 5f, b.owner);
+			b.level.sendParticles(ParticleTypes.ELECTRIC_SPARK, at.x, at.y, at.z, 5, .05, .05, .05, .25); b.level.playSound(null, at.x, at.y, at.z, net.minecraft.sounds.SoundEvents.CHAIN_HIT, SoundSource.BLOCKS, 1, 1.2f);
+			if (ServerPlayNetworking.canSend(b.owner, Net.Hit.TYPE)) ServerPlayNetworking.send(b.owner, new Net.Hit(0));
 			return false;
 		}
+		if (target != null) { damage(b, target, at, b.travelled + near); return false; }
 		if (block.getType() != HitResult.Type.MISS) {
 			b.level.sendParticles(new BlockParticleOption(ParticleTypes.BLOCK, b.level.getBlockState(block.getBlockPos())), end.x, end.y, end.z, 6, .05, .05, .05, .05);
+			if (com.armas.game.Game.active()) com.armas.game.Game.current().missed(b.owner, block.getBlockPos());
 			var type = b.level.getBlockState(block.getBlockPos()).getSoundType();
 			if (METAL.contains(type)) { b.level.sendParticles(ParticleTypes.ELECTRIC_SPARK, end.x, end.y, end.z, 5, .05, .05, .05, .25); b.level.playSound(null, end.x, end.y, end.z, net.minecraft.sounds.SoundEvents.CHAIN_HIT, SoundSource.BLOCKS, .8f, 1.5f); }
 			else b.level.playSound(null, end.x, end.y, end.z, type.getHitSound(), SoundSource.BLOCKS, .5f, 1.1f);

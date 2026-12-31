@@ -217,6 +217,12 @@ public class GunTest implements FabricClientGameTest {
 
 	@Override
 	public void runTest(ClientGameTestContext context) {
+		if ("vehiculos".equals(System.getProperty("armas.modo"))) { new VehicleTest().run(context, "royale"); return; }
+		if ("choques".equals(System.getProperty("armas.modo"))) { com.armas.game.Ffa.wanted = "zona"; new CrashTest().run(context, "ffa"); return; }
+		if ("prop".equals(System.getProperty("armas.modo"))) { com.armas.game.Ffa.wanted = "puerto"; new PropTest().run(context, "prop"); return; }
+		if ("inclinar".equals(System.getProperty("armas.modo"))) { com.armas.game.Ffa.wanted = "zona"; new LeanTest().run(context, "ffa"); return; }
+		if ("campos".equals(System.getProperty("armas.modo"))) { new FieldTest().run(context); return; }
+		com.armas.game.Ffa.wanted = "zona"; // el resto de pruebas conoce este mapa
 		if ("fotos".equals(System.getProperty("armas.modo"))) { PhotoTest.run(context); return; }
 		if ("lobby".equals(System.getProperty("armas.modo"))) { new LobbyTest().runTest(context); return; }
 		if ("royale".equals(System.getProperty("armas.modo"))) { new RoyaleTest().runTest(context); return; }

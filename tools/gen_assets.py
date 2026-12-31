@@ -182,6 +182,25 @@ for a,n,e in (('granada','Granada',[box(5,4,10,5.5,10.5,'green'),box(3,10,12,6.5
     ('aturdidora','Granada aturdidora',[box(4.4,3,12,6,10,'steel'),box(4.8,5,6.5,5.8,10.2,'dark'),box(2,12,13.5,7,9,'dark')]),('molotov','Cóctel molotov',[box(5,3,9,5.5,10.5,'glass'),box(2.4,9,12,6.8,9.2,'glass'),box(1.6,12,14.5,7.2,8.8,'white')]),
     ('cuchillo','Cuchillo',[box(1.2,5.5,8.2,-2,8,'steel'),box(2,5,8,8,14,'dark'),box(2.4,4.6,8.6,7.6,8.4,'gray')]),('sarten','Sartén',[box(9,6,7.4,-3,6,'dark'),box(9.6,7.4,8,-3.3,6.3,'steel'),box(1.8,6,7.4,6,14,'dark')])):
     model(f'mano_{a}', e, icon); out(A+f'items/{a}.json', {'model':M(f'mano_{a}')}); lang[f'item.armas.{a}'] = n
+# Vehiculos: morro hacia -Z, ruedas en y=0. A escala 2 un bloque son 8 px; la moto va a 16 y el avion a 2
+def two(d, *a, **k): return [box(*a, cx=8-d, **k), box(*a, cx=8+d, **k)]
+def wheel(w, r, z, hub, d=0):
+    cs = [8-d, 8+d] if d else [8]; e = []
+    for c in cs: e += [box(w,0,2*r,z-r*.42,z+r*.42,'dark',cx=c), box(w,r*.58,r*1.42,z-r,z+r,'dark',cx=c), box(w-.1,r*.3,r*1.7,z-r*.7,z+r*.7,'dark',cx=c), box(w+.3,r*.6,r*1.4,z-r*.4,z+r*.4,hub,cx=c)]
+    return e
+VEH = {
+ 'coche': ('Coche', wheel(2.6,2.8,-3,'steel',7.2) + wheel(2.6,2.8,20,'steel',7.2) + [box(12.6,2.6,5,-9,26,'dark'),box(15.4,5,9.2,-9,2,'green'),box(10,5.6,8.2,-9.4,-9,'dark'),box(16,3.4,4.8,-10,-8.8,'steel'),box(15.4,5,9,20,26,'green'),box(16,3.4,4.8,25.8,26.8,'steel'),
+   box(14.8,9.2,9.8,.4,2.2,'dark'),box(14.8,12,12.6,1.6,2.3,'dark'),box(11.6,5,6.4,14,18.6,'dark'),box(11.6,6.4,11.8,18,19,'dark'),box(14.8,16.4,17.2,12.6,13.4,'steel'),box(3,9,10.4,3.4,4.2,'dark',cx=4.6),box(4.4,9,11,21,25,'tan',cx=5)]
+   + two(5.4,2.4,6.2,8.4,-9.6,-9,'white') + two(5.8,2,6,7.4,26,26.3,'red') + two(7.1,1.2,5,9.4,2,20,'green') + two(7,.8,9.2,12.6,1.6,2.3,'dark') + two(7,.8,9,17.2,12.6,13.4,'steel') + two(3.4,4.6,5,6.4,6,11,'dark') + two(3.4,4.6,6.4,12,10.6,11.6,'dark')),
+ 'moto': ('Moto', wheel(2.2,4.6,-4,'steel') + wheel(2.8,4.6,21,'steel') + [box(2.2,5,9,1,18,'dark'),box(5.4,3.4,9,4,11.6,'steel'),box(4.6,9.6,13.6,1.4,9,'red'),box(4.2,10.4,12.6,9,21,'dark'),box(13,15.2,16.2,-1,0,'dark'),box(3.6,11.6,14.8,-3.6,-1.6,'white'),box(4.4,11.4,15,-1.8,-.6,'red'),
+   box(2.8,9.4,10.2,-7,1,'red'),box(3.4,9.6,10.6,16,26.4,'red'),box(2,9.4,10.8,26,26.8,'red'),box(1.6,3.4,5,9,24,'steel',cx=11.4)] + two(1.5,.9,3.6,15.6,-3.6,-2.2,'steel',rot=-14)),
+ 'barca': ('Barca', [box(15,0,2.6,-3,26,'white'),box(11.6,.6,3.4,-7.6,-3,'white'),box(7,1.6,4,-11,-7.6,'white'),box(3,2.8,5.4,-13,-11,'white'),box(12.6,2.6,3,-3,25,'tan'),box(15.4,2.6,6.6,25,26.2,'red'),box(12,3,5.4,6.4,9.8,'dark'),box(12,3,5.4,16.4,19.8,'dark'),box(5,3,8.6,.4,3,'white',cx=4.6),box(3,8,9.2,3,3.6,'dark',cx=4.6),
+   box(4.4,3.6,11,26.2,30.4,'dark'),box(4.6,9,10,26.1,30.5,'red'),box(1.6,-5,3.6,27.2,29.2,'steel')] + two(7,1.4,2.6,6.6,-3,25,'red') + two(5.2,1.4,3.4,6.6,-7.6,-3,'red') + two(2.9,1.4,4,6.6,-11,-7.6,'red')),
+ 'avion': ('Avión', [box(6,5,11,-11,20,'green'),box(5,5.5,10.4,-14,-11,'green'),box(3.4,6.2,9.4,-16,-14,'dark'),box(4.6,9.4,11.6,-12,-7,'glass'),box(4.6,6.4,10.8,20,26,'green'),box(3.2,7.8,10.6,26,31,'green'),box(1,10.6,19.4,24,31,'green'),box(1.1,17,19.5,24,31.1,'red'),box(20,9.8,10.6,25,30.4,'green'),
+   box(47,10.4,11.6,-2,6,'green'),box(6.2,7.4,8.2,-10.8,19.8,'white')] + two(23,1.4,10.3,11.8,-2.1,6.1,'red') + [q for d in (8.4,16.4) for q in two(d,3,8.4,11.4,-6,4,'dark') + two(d,8,9.7,10.1,-6.6,-6.3,'steel') + two(d,.5,5.9,13.9,-6.6,-6.3,'steel')])}
+for a,(n,e) in VEH.items():
+    model(f'veh_{a}', e, icon); out(A+f'items/{a}.json', {'model':M(f'veh_{a}')}); lang[f'item.armas.{a}'] = n; lang[f'entity.armas.{a}'] = n
+lang.update({'key.armas.lean_left':'Inclinarse a la izquierda','key.armas.lean_right':'Inclinarse a la derecha'})
 lang.update({'key.armas.guide':'Mostrar u ocultar la ayuda','key.armas.prone':'Tumbarse','key.armas.throw':'Lanzar granada','key.armas.melee':'Golpe cuerpo a cuerpo','key.armas.fire_mode':'Modo de disparo'})
 lang.update({'itemGroup.armas.main':'Armas','key.category.armas.main':'Armas','key.armas.reload':'Recargar','key.armas.equip':'Equipar arma','key.armas.modes':'Elegir modo (anfitrión)','key.armas.map':'Mapa','key.swapOffhand':'Coger del suelo',
  'death.attack.armas.bullet':'%1$s cayó en el tiroteo','death.attack.armas.bullet.player':'%2$s abatió a %1$s','death.attack.armas.bullet.item':'%2$s abatió a %1$s con %3$s'})

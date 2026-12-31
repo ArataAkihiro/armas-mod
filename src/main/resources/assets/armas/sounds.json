@@ -58,5 +58,30 @@
   "sounds": [
    "armas:bolt"
   ]
+ },
+ "engine": {
+  "sounds": [
+   "armas:engine"
+  ]
+ },
+ "plane": {
+  "sounds": [
+   "armas:plane"
+  ]
+ },
+ "whistle1": {
+  "sounds": [
+   "armas:whistle1"
+  ]
+ },
+ "whistle2": {
+  "sounds": [
+   "armas:whistle2"
+  ]
+ },
+ "whistle3": {
+  "sounds": [
+   "armas:whistle3"
+  ]
  }
 }

@@ -89,6 +89,39 @@ public final class Net {
 		@Override public Type<MapImage> type() { return TYPE; }
 	}
 
+	/** Inclinarse: -1, 0 o 1. */
+	public record Lean(int dir) implements CustomPacketPayload {
+		public static final Type<Lean> TYPE = new Type<>(Armas.id("lean"));
+		public static final StreamCodec<ByteBuf, Lean> CODEC = StreamCodec.composite(ByteBufCodecs.VAR_INT, Lean::dir, Lean::new);
+		@Override public Type<Lean> type() { return TYPE; }
+	}
+	public record LeanOf(java.util.UUID who, int dir) implements CustomPacketPayload {
+		public static final Type<LeanOf> TYPE = new Type<>(Armas.id("lean_of"));
+		public static final StreamCodec<ByteBuf, LeanOf> CODEC = StreamCodec.composite(net.minecraft.core.UUIDUtil.STREAM_CODEC, LeanOf::who, ByteBufCodecs.VAR_INT, LeanOf::dir, LeanOf::new);
+		@Override public Type<LeanOf> type() { return TYPE; }
+	}
+	/** Subir a ese vehículo, o bajar del que se lleva. */
+	public record Ride(int id) implements CustomPacketPayload {
+		public static final Type<Ride> TYPE = new Type<>(Armas.id("ride"));
+		public static final StreamCodec<ByteBuf, Ride> CODEC = StreamCodec.composite(ByteBufCodecs.VAR_INT, Ride::id, Ride::new);
+		@Override public Type<Ride> type() { return TYPE; }
+	}
+	/** Prop hunt: 0 fijarse, 1 convertirse en lo que miras, 2 silbar, 3 señuelo. */
+	public record Prop(int action) implements CustomPacketPayload {
+		public static final Type<Prop> TYPE = new Type<>(Armas.id("prop"));
+		public static final StreamCodec<ByteBuf, Prop> CODEC = StreamCodec.composite(ByteBufCodecs.VAR_INT, Prop::action, Prop::new);
+		@Override public Type<Prop> type() { return TYPE; }
+	}
+	/** Quién va disfrazado y de qué bloque. */
+	public record Disguise(java.util.UUID who, int state) { static final StreamCodec<ByteBuf, Disguise> CODEC = StreamCodec.composite(net.minecraft.core.UUIDUtil.STREAM_CODEC, Disguise::who, ByteBufCodecs.VAR_INT, Disguise::state, Disguise::new); }
+	public record Disguises(List<Disguise> list) implements CustomPacketPayload {
+		public static final Type<Disguises> TYPE = new Type<>(Armas.id("disguises"));
+		public static final StreamCodec<ByteBuf, Disguises> CODEC = StreamCodec.composite(Disguise.CODEC.apply(ByteBufCodecs.list(200)), Disguises::list, Disguises::new);
+		@Override public Type<Disguises> type() { return TYPE; }
+	}
+
+	/** RIDE: vehículo cercano. ROUTE: ruta del avión, con el final en label como "x,z". */
+	public static final int RIDE = 8, ROUTE = 9, CLUE = 10;
 	public static final int MATE = 0, ENEMY = 1, SHOP = 2, DOOR = 3, DROP = 4, PLACE = 5, PING = 6, ZONE = 7;
 	/** Punto del mapa. En ZONE, label es el lado de la próxima zona. */
 	public record Mark(int kind, float x, float z, String label) { static final StreamCodec<ByteBuf, Mark> CODEC = StreamCodec.composite(ByteBufCodecs.VAR_INT, Mark::kind, ByteBufCodecs.FLOAT, Mark::x, ByteBufCodecs.FLOAT, Mark::z, ByteBufCodecs.STRING_UTF8, Mark::label, Mark::new); }
@@ -147,6 +180,11 @@ public final class Net {
 	}
 
 	static void register() {
+		PayloadTypeRegistry.serverboundPlay().register(Lean.TYPE, Lean.CODEC);
+		PayloadTypeRegistry.clientboundPlay().register(LeanOf.TYPE, LeanOf.CODEC);
+		PayloadTypeRegistry.serverboundPlay().register(Ride.TYPE, Ride.CODEC);
+		PayloadTypeRegistry.serverboundPlay().register(Prop.TYPE, Prop.CODEC);
+		PayloadTypeRegistry.clientboundPlay().register(Disguises.TYPE, Disguises.CODEC);
 		PayloadTypeRegistry.serverboundPlay().register(Hand.TYPE, Hand.CODEC);
 		PayloadTypeRegistry.serverboundPlay().register(Down.TYPE, Down.CODEC);
 		PayloadTypeRegistry.serverboundPlay().register(Vote.TYPE, Vote.CODEC);
