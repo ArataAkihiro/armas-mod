@@ -8,7 +8,6 @@ import net.minecraft.client.renderer.FirstPersonHandsAndItemsRenderer;
 import net.minecraft.client.renderer.SubmitNodeCollector;
 import net.minecraft.client.renderer.state.level.FirstPersonHandsAndItemsRenderState;
 import net.minecraft.client.renderer.state.level.PlayerRenderState;
-import net.minecraft.util.Mth;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.item.ItemStack;
 import org.spongepowered.asm.mixin.Mixin;
@@ -33,11 +32,10 @@ public class HandMixin {
 		pose.translate(-.56f * a - .14f * (1 - a), (.52f - (eye / 16 - .5f) * .62f) * a + .15f * (1 - a), k * .07f);
 		pose.rotateDegrees(Axis.XP, k * (1.5f - a));
 		float r = GunClient.reloadProgress(pt);
-		if (r > 0) {
-			float down = Mth.sin(r * Mth.PI);
-			pose.translate(0, -.18f * down, .05f * down);
-			pose.rotateDegrees(Axis.ZP, 22 * down);
-			pose.rotateDegrees(Axis.XP, 14 * down);
-		}
+		if (r > 0) com.armas.client.Reloading.pose(pose, r);
+	}
+	@Inject(method = "submitArmWithItem", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/renderer/item/ItemStackRenderState;submit(Lcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/SubmitNodeCollector;III)V"))
+	private void armas$mag(PlayerRenderState ps, FirstPersonHandsAndItemsRenderState s, float pt, float xRot, InteractionHand hand, float attack, ItemStack stack, float height, PoseStack pose, SubmitNodeCollector out, int light, CallbackInfo ci) {
+		if (hand == InteractionHand.MAIN_HAND && stack.getItem() instanceof GunItem) com.armas.client.Reloading.part(pose, out, light, GunClient.reloadProgress(pt));
 	}
 }

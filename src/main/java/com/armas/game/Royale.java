@@ -80,6 +80,7 @@ public final class Royale extends Game {
 		routeA = side.subtract(dir.scale(170)); routeB = side.add(dir.scale(170)); air = 0;
 		float yaw = (float) Math.toDegrees(Math.atan2(-dir.x, dir.z));
 		aboard.clear(); jumped.clear();
+		for (ServerPlayer p : players) if (com.armas.Bots.is(p)) plan(p);
 		for (ServerPlayer p : players) { p.teleportTo(level, routeA.x, routeA.y, routeA.z, Set.of(), yaw, 15, true); p.getAttribute(Attributes.CAMERA_DISTANCE).setBaseValue(24); aboard.add(p.getUUID()); }
 		plane = Vehicle.spawn(level, "avion", routeA.x, routeA.y, routeA.z, yaw);
 		for (ServerPlayer p : players) { p.startRiding(plane, true, false); title(p, "Elige dónde saltar", "Pulsa espacio cuando quieras"); }
@@ -93,7 +94,7 @@ public final class Royale extends Game {
 			if (!aboard.contains(p.getUUID())) continue;
 			if (p.getVehicle() == plane) plane.positionRider(p);
 			if (!p.isAlive()) aboard.remove(p.getUUID());
-			else if (p.getVehicle() != plane || air > 25 && p.getLastClientInput().jump() || air >= FLIGHT || plane.isRemoved()) drop(p);
+			else if (p.getVehicle() != plane || air > 25 && p.getLastClientInput().jump() || com.armas.Bots.is(p) && air >= jumpAt.getOrDefault(p.getUUID(), 60) || air >= FLIGHT || plane.isRemoved()) drop(p);
 			else if (air % 20 == 0) p.sendOverlayMessage(Component.literal("El avión sale de la isla en " + (FLIGHT - air) / 20 + " s"));
 		}
 		if (air >= FLIGHT + 60 || plane.isRemoved()) land();
@@ -109,6 +110,97 @@ public final class Royale extends Game {
 	private void park() {
 		rides.forEach(v -> v.discard()); rides.clear();
 		for (Island.Ride r : map.rides) rides.add(Vehicle.spawn(level, r.kind(), r.x(), r.y(), r.z(), r.yaw()));
+	}
+
+	// ---- juntos contra los bots ----
+	private boolean together() { return com.armas.Match.together && com.armas.Match.want("royale", people().size()) > 0; }
+	private boolean friends(ServerPlayer a, ServerPlayer b) { return a != b && together() && !com.armas.Bots.is(a) && !com.armas.Bots.is(b); }
+	@Override String teamName(ServerPlayer p) { return together() ? com.armas.Bots.is(p) ? "armas" : "armas_juntos" : "armas"; }
+	@Override List<ServerPlayer> mates(ServerPlayer p) { return together() && !com.armas.Bots.is(p) ? people() : List.of(); }
+	@Override List<Net.Pin> pins(ServerPlayer p) { return ko.keySet().stream().map(id -> server.getPlayerList().getPlayer(id)).filter(o -> o != null && o != p).map(o -> new Net.Pin(Net.PIN_HELP, -1, (float) o.getX(), (float) o.getY() + 1.4f, (float) o.getZ(), 0, "Reanimar a " + o.getScoreboardName())).toList(); }
+	/** Derribados: {lo que les queda, lo que llevan reanimado}. */
+	private final Map<UUID, int[]> ko = new HashMap<>();
+	private final Set<UUID> dying = new HashSet<>();
+	public boolean isDown(ServerPlayer p) { return ko.containsKey(p.getUUID()); }
+	private List<ServerPlayer> standing() { return people().stream().filter(p -> p.isAlive() && playing.contains(p.getUUID()) && !ko.containsKey(p.getUUID())).toList(); }
+	@Override boolean mayDie(ServerPlayer p) {
+		if (state != State.PLAY || !playing.contains(p.getUUID()) || com.armas.Bots.is(p) || !together() || dying.contains(p.getUUID()) || standing().stream().noneMatch(o -> o != p)) return true;
+		p.setHealth(1);
+		if (ko.putIfAbsent(p.getUUID(), new int[] {700, 0}) == null) { p.stopRiding(); p.getAttribute(Attributes.MOVEMENT_SPEED).setBaseValue(.02); title(p, "Derribado", "Un compañero puede reanimarte"); for (ServerPlayer o : people()) if (o != p) o.sendSystemMessage(Component.literal(p.getScoreboardName() + " ha caído. Agáchate a su lado para reanimar.")); }
+		return false;
+	}
+	private void up(ServerPlayer p) { ko.remove(p.getUUID()); p.getAttribute(Attributes.MOVEMENT_SPEED).setBaseValue(.1); }
+	private void downed() {
+		for (UUID id : List.copyOf(ko.keySet())) {
+			ServerPlayer p = server.getPlayerList().getPlayer(id); int[] d = ko.get(id);
+			if (p == null || !p.isAlive()) { ko.remove(id); continue; }
+			ServerPlayer helper = standing().stream().filter(o -> o.isCrouching() && o.distanceTo(p) < 2.4).findFirst().orElse(null);
+			if (helper != null) {
+				if (++d[1] >= 80) { up(p); p.setHealth(8); title(p, "", "Te han reanimado"); level.playSound(null, p.blockPosition(), SoundEvents.TOTEM_USE, SoundSource.PLAYERS, .5f, 1.4f); continue; }
+				if (d[1] % 5 == 0) for (ServerPlayer o : List.of(p, helper)) o.sendOverlayMessage(Component.literal("Reanimando " + d[1] * 100 / 80 + "%"));
+			} else {
+				d[1] = 0; if (d[0] % 20 == 0) p.sendOverlayMessage(Component.literal("Derribado · te quedan " + d[0] / 20 + " s"));
+				if (server.getTickCount() % 8 == 0) for (ServerPlayer o : standing()) if (o.distanceTo(p) < 2.6) o.sendOverlayMessage(Component.literal("Agáchate para reanimar a " + p.getScoreboardName()));
+				if (--d[0] <= 0 || standing().isEmpty()) { up(p); dying.add(id); try { p.kill(level); } finally { dying.remove(id); } }
+			}
+		}
+	}
+
+	// ---- bots ----
+	private final Map<UUID, Vec3> landing = new HashMap<>();
+	private final Map<UUID, Integer> jumpAt = new HashMap<>();
+	@Override boolean fits() { return state != State.PLAY && state != State.END; }
+	@Override public boolean hostile(ServerPlayer a, ServerPlayer b) { return state == State.PLAY && a != b && playing.contains(a.getUUID()) && playing.contains(b.getUUID()) && !gliding.contains(a.getUUID()) && !gliding.contains(b.getUUID()) && !ko.containsKey(b.getUUID()) && !friends(a, b); }
+	@Override public List<? extends LivingEntity> foes(ServerPlayer b) { List<LivingEntity> l = new ArrayList<>(super.foes(b)); husks.stream().filter(h -> h.isAlive() && h.distanceTo(b) < 22).forEach(l::add); return l; }
+	private boolean armed(ServerPlayer b) { for (int i = 0; i < 3; i++) if (b.getInventory().getItem(i).getItem() instanceof GunItem) return true; return false; }
+	/** Cada uno elige un sitio y salta cuando el avión le pasa cerca. */
+	private void plan(ServerPlayer b) {
+		Vec3 to = Vec3.ZERO;
+		for (int i = 0; i < 30; i++) { var q = Island.PLACES.get(rnd.nextInt(Island.PLACES.size())); if (q.tier() == 2 && rnd.nextInt(3) > 0) continue; int x = q.x() + rnd.nextInt(45) - 22, z = q.z() + rnd.nextInt(45) - 22; if (map.ground(x, z) > Island.SEA) { to = new Vec3(x, map.ground(x, z) + 1, z); break; } }
+		Vec3 r = routeB.subtract(routeA).multiply(1, 0, 1); double t = Math.clamp(to.subtract(routeA).multiply(1, 0, 1).dot(r) / r.lengthSqr(), 0, 1);
+		landing.put(b.getUUID(), to); jumpAt.put(b.getUUID(), (int) Math.clamp(t * FLIGHT - 15 + rnd.nextInt(20), 30, FLIGHT - 5));
+	}
+	@Override public boolean drives(ServerPlayer b, com.armas.Bots.Mind m) {
+		if (!gliding.contains(b.getUUID())) return false;
+		Vec3 to = landing.getOrDefault(b.getUUID(), Vec3.ZERO), d = to.subtract(b.position());
+		b.setYRot((float) Math.toDegrees(Math.atan2(-d.x, d.z))); b.setYHeadRot(b.getYRot()); b.setXRot((float) Math.clamp(Math.toDegrees(Math.atan2(-d.y, d.horizontalDistance())) - 4, 8, 75));
+		m.jobAt = server.getTickCount();
+		return true;
+	}
+	private boolean outside(ServerPlayer b) { var w = level.getWorldBorder(); double half = (closing || timer < 500 ? SIZE[Math.min(SIZE.length - 1, phase + 1)] : w.getSize()) / 2 - 3; return Math.max(Math.abs(b.getX() - w.getCenterX()), Math.abs(b.getZ() - w.getCenterZ())) > half; }
+	/** Al principio cada uno va a lo suyo: a lo lejos no se buscan. */
+	@Override public boolean spots(ServerPlayer b, LivingEntity e) { double d = b.distanceTo(e); return !(e instanceof ServerPlayer) || d < (phase == 0 && !closing ? 26 : 60) || b.hurtTime > 0; }
+	@Override public boolean rush(ServerPlayer b) { return state == State.PLAY && level.getWorldBorder().getDistanceToBorder(b) < 1; }
+	@Override public void think(ServerPlayer b, com.armas.Bots.Mind m) {
+		int now = server.getTickCount();
+		if (state != State.PLAY || !playing.contains(b.getUUID()) || gliding.contains(b.getUUID()) || (now + b.getId()) % 10 != 0) return;
+		for (BlockPos c : List.copyOf(crates.keySet())) if (c.distToCenterSqr(b.position()) < 7) { use(b, c); break; }
+		for (ItemEntity e : level.getEntitiesOfClass(ItemEntity.class, b.getBoundingBox().inflate(3))) {
+			ItemStack s = e.getItem(); int armor = Armas.armorLevel(s);
+			if (s.getItem() instanceof GunItem ? !armed(b) || b.getInventory().getItem(1).isEmpty() && com.armas.Inv.fits(b, s) : armor > 0 && armor > Armas.armorLevel(b.getItemBySlot(b.getEquipmentSlotForItem(s)))) { com.armas.Inv.take(b, e.getId()); break; }
+		}
+		if (!armed(b) && now - m.jobAt > 220) com.armas.Inv.give(b, gun(new String[] {"ump45", "akm", "m416", "s1897", "mini14"}[rnd.nextInt(5)], 1)); // que nadie se quede sin jugar por no encontrar caja
+	}
+	@Override public Vec3 goal(ServerPlayer b, com.armas.Bots.Mind m) {
+		if (state != State.PLAY) return null;
+		var w = level.getWorldBorder();
+		if (outside(b)) return hop(b, new Vec3(w.getCenterX(), 0, w.getCenterZ()), 42);
+		if (!armed(b) || rnd.nextInt(3) > 0) {
+			var near = crates.keySet().stream().filter(c -> c.distToCenterSqr(b.position()) < 60 * 60 && Math.abs(c.getY() - b.getY()) < 9 && w.isWithinBounds(c)).sorted(java.util.Comparator.comparingDouble(c -> c.distToCenterSqr(b.position()))).limit(4).toList();
+			if (!near.isEmpty()) return Vec3.atBottomCenterOf(near.get(rnd.nextInt(near.size())));
+		}
+		double r = Math.min(70, w.getSize() * .35); return hop(b, new Vec3(w.getCenterX() + (rnd.nextDouble() * 2 - 1) * r, 0, w.getCenterZ() + (rnd.nextDouble() * 2 - 1) * r), 34);
+	}
+	/** Un tramo hacia allí, sin meterse en el mar. */
+	private Vec3 hop(ServerPlayer b, Vec3 to, double max) {
+		Vec3 d = to.subtract(b.position()).multiply(1, 0, 1); double len = Math.min(max, d.length()); double a = Math.atan2(d.z, d.x);
+		for (int i = 0; i < 14; i++) { double q = a + (rnd.nextDouble() - .5) * i * .35; int x = (int) Math.floor(b.getX() + Math.cos(q) * len), z = (int) Math.floor(b.getZ() + Math.sin(q) * len), g = map.ground(x, z); if (g > Island.SEA) return new Vec3(x + .5, g + 1, z + .5); }
+		return new Vec3(to.x, map.ground((int) to.x, (int) to.z) + 1, to.z);
+	}
+	@Override java.util.function.Consumer<ServerPlayer> memory(ServerPlayer p) {
+		if (state != State.PLAY || !playing.contains(p.getUUID())) return q -> {};
+		boolean air = aboard.contains(p.getUUID()) || gliding.contains(p.getUUID()); int k = kills.getOrDefault(p.getUUID(), 0);
+		return q -> { if (state != State.PLAY) return; playing.add(q.getUUID()); kills.put(q.getUUID(), k); q.setGameMode(GameType.ADVENTURE); if (air) { gliding.add(q.getUUID()); jumped.put(q.getUUID(), server.getTickCount()); } };
 	}
 
 	// Consultas para las pruebas
@@ -136,7 +228,7 @@ public final class Royale extends Game {
 	/** Aquí solo curan las vendas y los botiquines. */
 	@Override int regenDelay(ServerPlayer p) { return Integer.MAX_VALUE; }
 
-	@Override void leave(ServerPlayer p) { kills.remove(p.getUUID()); if (playing.remove(p.getUUID())) checkEnd(); }
+	@Override void leave(ServerPlayer p) { ko.remove(p.getUUID()); kills.remove(p.getUUID()); if (playing.remove(p.getUUID())) checkEnd(); }
 
 	@Override void spawn(ServerPlayer p) {
 		p.setHealth(p.getMaxHealth());
@@ -156,7 +248,7 @@ public final class Royale extends Game {
 
 	/** Elegido desde el menú: cuenta atrás directa y, al terminar, vuelta al lobby. */
 	void begin() { fromLobby = true; state = State.COUNTDOWN; timer = 200; }
-	@Override public boolean canFight(ServerPlayer p) { return !aboard.contains(p.getUUID()); }
+	@Override public boolean canFight(ServerPlayer p) { return !aboard.contains(p.getUUID()) && !ko.containsKey(p.getUUID()); }
 	@Override void stop() { land(); hold(level, -Island.R, -Island.R, Island.R, Island.R, false); for (BlockPos d : drops) level.setBlock(d, Blocks.AIR.defaultBlockState(), 3); }
 
 	// ---- mapa ----
@@ -174,7 +266,7 @@ public final class Royale extends Game {
 
 	// ---- inicio ----
 	private void start() {
-		com.armas.Stats.clear(); state = State.PLAY; phase = 0; closing = false; timer = WAIT[0] * 20;
+		com.armas.Stats.clear(); state = State.PLAY; phase = 0; closing = false; timer = com.armas.Match.scale(WAIT[0] * 20); ko.clear();
 		map.refill();
 		crates.clear(); map.crates.forEach(c -> crates.put(c.pos(), c.tier()));
 		playing.clear(); gliding.clear(); awake.clear();
@@ -202,7 +294,7 @@ public final class Royale extends Game {
 		} else if (!p.isFallFlying()) p.startFallFlying();
 	}
 
-	@Override boolean allowDamage(ServerPlayer p, ServerPlayer attacker) { return state == State.PLAY && playing.contains(p.getUUID()) && !gliding.contains(p.getUUID()); }
+	@Override boolean allowDamage(ServerPlayer p, ServerPlayer attacker) { return state == State.PLAY && playing.contains(p.getUUID()) && !gliding.contains(p.getUUID()) && !ko.containsKey(p.getUUID()) && (attacker == null || !friends(p, attacker)); }
 
 	// ---- botín ----
 	private ItemStack item(String id, int n) { return new ItemStack(Armas.ITEMS.get(id), n); }
@@ -274,7 +366,14 @@ public final class Royale extends Game {
 	private void checkEnd() {
 		if (state != State.PLAY) return;
 		var left = alive();
-		if (left.size() > (started > 1 ? 1 : 0)) return;
+		boolean bots = com.armas.Bots.count() > 0, people = left.stream().anyMatch(p -> !com.armas.Bots.is(p)), won = together() && people && left.stream().noneMatch(p -> com.armas.Bots.is(p));
+		if (left.size() > (started > 1 ? 1 : 0) && !won && (people || !bots)) return; // sin personas en pie no hay nada que ver
+		if (bots && (won || !people)) {
+			state = State.END; timer = 260; for (ServerPlayer p : List.copyOf(people())) if (ko.containsKey(p.getUUID())) up(p);
+			String text = won && together() ? "¡Victoria!" : "Eliminados";
+			people().forEach(p -> title(p, text, won ? "Sois los últimos en pie" : "Quedaban " + left.size())); summary(won ? "¡Victoria! Últimos en pie" : "Ganan los bots: quedaban " + left.size());
+			return;
+		}
 		state = State.END; timer = 260;
 		String text = left.isEmpty() ? "Fin de la partida" : "¡Gana " + left.getFirst().getScoreboardName() + "!";
 		all().forEach(p -> title(p, text, "Volviendo al inicio"));
@@ -308,7 +407,7 @@ public final class Royale extends Game {
 			airdrop();
 		} else {
 			closing = false; phase++;
-			timer = phase < WAIT.length ? WAIT[phase] * 20 : Integer.MAX_VALUE;
+			timer = phase < WAIT.length ? com.armas.Match.scale(WAIT[phase] * 20) : Integer.MAX_VALUE;
 		}
 	}
 
@@ -336,7 +435,7 @@ public final class Royale extends Game {
 		if (state == State.END && timer <= 0) reset();
 		if (state == State.PLAY) {
 			fly();
-			var players = alive();
+			downed(); var players = alive();
 			for (ServerPlayer p : players) if (gliding.contains(p.getUUID())) glide(p);
 			if (timer <= 0) zone();
 			if (now % 40 == 0) wake(players);

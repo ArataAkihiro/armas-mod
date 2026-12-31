@@ -20,7 +20,7 @@ import net.minecraft.world.phys.Vec3;
 
 /** Presas del prop hunt: en su lugar se dibuja el bloque, siempre alineado con el mapa. */
 public final class Disguise {
-	private static final Map<UUID, BlockState> ALL = new HashMap<>();
+	private static final Map<UUID, Integer> ALL = new HashMap<>();
 	private static final BlockDisplayContext CONTEXT = BlockDisplayContext.create();
 	private static BlockModelResolver models;
 	private static int drawn;
@@ -29,7 +29,7 @@ public final class Disguise {
 
 	static void init() { LevelRenderEvents.COLLECT_SUBMITS.register(Disguise::draw); }
 	static void clear() { ALL.clear(); }
-	static void set(Net.Disguises m) { ALL.clear(); m.list().forEach(d -> ALL.put(d.who(), Block.stateById(d.state()))); }
+	static void set(Net.Disguises m) { ALL.clear(); m.list().forEach(d -> ALL.put(d.who(), d.state())); }
 	public static boolean mine() { var p = Minecraft.getInstance().player; return p != null && p.isAlive() && ALL.containsKey(p.getUUID()); }
 
 	/** Los clics y teclas de siempre, con otro uso mientras vas disfrazado. */
@@ -38,6 +38,7 @@ public final class Disguise {
 		var o = mc.options;
 		while (o.keyAttack.consumeClick()) send(0);
 		while (o.keyUse.consumeClick()) send(1);
+		if (GunClient.vote().options().isEmpty()) for (int i = 0; i < 6; i++) while (o.keyHotbarSlots[i].consumeClick()) send(10 + i);
 		while (GunClient.THROW.consumeClick()) send(2);
 		while (GunClient.MELEE.consumeClick()) send(3);
 	}
@@ -49,7 +50,8 @@ public final class Disguise {
 		var hit = mc.level.clip(new ClipContext(eye, eye.add(mc.player.getLookAngle().scale(9)), ClipContext.Block.OUTLINE, ClipContext.Fluid.NONE, mc.player));
 		if (hit.getType() == HitResult.Type.MISS) return "";
 		BlockState s = mc.level.getBlockState(hit.getBlockPos());
-		return s == ALL.get(mc.player.getUUID()) ? "" : s.getBlock().getName().getString();
+		int big = com.armas.game.Props.match(mc.level, hit.getBlockPos()), code = big >= 0 ? -1 - big : Block.getId(s);
+		return code == ALL.get(mc.player.getUUID()) ? "" : com.armas.game.Props.name(code);
 	}
 
 	private static void draw(LevelRenderContext ctx) {
@@ -61,11 +63,12 @@ public final class Disguise {
 		for (var e : ALL.entrySet()) {
 			var p = mc.level.getPlayerByUUID(e.getKey());
 			if (p == null || !p.isAlive() || p.isSpectator()) continue;
-			var model = new BlockModelRenderState(); models.update(model, e.getValue(), CONTEXT);
 			Vec3 at = p.getPosition(pt).subtract(cam);
-			pose.pushPose(); pose.translate(at.x - .5, at.y, at.z - .5);
+			for (var c : com.armas.game.Props.cells(e.getValue()).entrySet()) {
+			var model = new BlockModelRenderState(); models.update(model, c.getValue(), CONTEXT); var q = c.getKey();
+			pose.pushPose(); pose.translate(at.x - .5 + q.getX(), at.y + q.getY(), at.z - .5 + q.getZ());
 			model.submit(pose, ctx.submitNodeCollector(), mc.getEntityRenderDispatcher().getPackedLightCoords(p, pt), p.hurtTime > 0 ? OverlayTexture.pack(0, true) : OverlayTexture.NO_OVERLAY, 0);
-			pose.popPose(); drawn++;
+			pose.popPose(); } drawn++;
 		}
 	}
 }

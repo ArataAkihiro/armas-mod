@@ -44,6 +44,7 @@ public final class Tracers {
 		if (mc.level == null || !(mc.level.getEntity(msg.shooter()) instanceof LivingEntity who)) return;
 		// Con armas muy rápidas se pinta una de cada dos o tres, como las trazadoras de verdad
 		if (!msg.silenced()) { if (ALL.size() >= MAX) ALL.removeFirst(); ALL.add(new Trace(List.of(eye(who), eye(who).add(who.getLookAngle())), 1, side(who), 1, now(), 0, .16f + mc.level.getRandom().nextFloat() * .08f, mc.level.getRandom().nextFloat() * 3)); }
+		if (!(who.getMainHandItem().getItem() instanceof com.armas.GunItem q && List.of("r1895", "r45", "s686", "dbs").contains(q.stats.id()))) Shells.eject(who, msg.shots().size() > 1);
 		if (msg.every() > 1 && shots++ % msg.every() != 0) return;
 		Vec3 eye = eye(who), look = who.getLookAngle();
 		for (var v : msg.shots()) {

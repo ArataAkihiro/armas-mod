@@ -114,6 +114,12 @@ public final class Net {
 	}
 	/** Quién va disfrazado y de qué bloque. */
 	public record Disguise(java.util.UUID who, int state) { static final StreamCodec<ByteBuf, Disguise> CODEC = StreamCodec.composite(net.minecraft.core.UUIDUtil.STREAM_CODEC, Disguise::who, ByteBufCodecs.VAR_INT, Disguise::state, Disguise::new); }
+	/** Barra del jefe; sin nombre, se quita. */
+	public record Boss(String name, float left) implements CustomPacketPayload {
+		public static final Type<Boss> TYPE = new Type<>(Armas.id("boss"));
+		public static final StreamCodec<ByteBuf, Boss> CODEC = StreamCodec.composite(ByteBufCodecs.STRING_UTF8, Boss::name, ByteBufCodecs.FLOAT, Boss::left, Boss::new);
+		@Override public Type<Boss> type() { return TYPE; }
+	}
 	public record Disguises(List<Disguise> list) implements CustomPacketPayload {
 		public static final Type<Disguises> TYPE = new Type<>(Armas.id("disguises"));
 		public static final StreamCodec<ByteBuf, Disguises> CODEC = StreamCodec.composite(Disguise.CODEC.apply(ByteBufCodecs.list(200)), Disguises::list, Disguises::new);
@@ -179,12 +185,57 @@ public final class Net {
 		@Override public Type<Summary> type() { return TYPE; }
 	}
 
+	/** Un punto del mundo que se ve en pantalla. side: -1 de nadie, 0 rojo, 1 azul. */
+	public static final int PIN_PLACE = 0, PIN_ENEMY = 1, PIN_ITEM = 2, PIN_ZONE = 3, PIN_FLAG = 4, PIN_BOMB = 5, PIN_HELP = 6;
+	public record Pin(int kind, int side, float x, float y, float z, float progress, String label) { static final StreamCodec<ByteBuf, Pin> CODEC = StreamCodec.composite(ByteBufCodecs.VAR_INT, Pin::kind, ByteBufCodecs.VAR_INT, Pin::side, ByteBufCodecs.FLOAT, Pin::x, ByteBufCodecs.FLOAT, Pin::y, ByteBufCodecs.FLOAT, Pin::z, ByteBufCodecs.FLOAT, Pin::progress, ByteBufCodecs.STRING_UTF8, Pin::label, Pin::new); }
+	public record Pins(List<Pin> list) implements CustomPacketPayload {
+		public static final Type<Pins> TYPE = new Type<>(Armas.id("pins"));
+		public static final StreamCodec<ByteBuf, Pins> CODEC = StreamCodec.composite(Pin.CODEC.apply(ByteBufCodecs.list(60)), Pins::list, Pins::new);
+		@Override public Type<Pins> type() { return TYPE; }
+	}
+	/** Marcador de arriba. seconds -1, sin reloj; text vacío, se quita. */
+	public record Status(int red, int blue, int seconds, int mine, String text) implements CustomPacketPayload {
+		public static final Type<Status> TYPE = new Type<>(Armas.id("status"));
+		public static final StreamCodec<ByteBuf, Status> CODEC = StreamCodec.composite(ByteBufCodecs.VAR_INT, Status::red, ByteBufCodecs.VAR_INT, Status::blue, ByteBufCodecs.VAR_INT, Status::seconds, ByteBufCodecs.VAR_INT, Status::mine, ByteBufCodecs.STRING_UTF8, Status::text, Status::new);
+		@Override public Type<Status> type() { return TYPE; }
+	}
+	/** Mantener o soltar la tecla de acción: colocar y desactivar la bomba. */
+	public record Act(boolean on) implements CustomPacketPayload {
+		public static final Type<Act> TYPE = new Type<>(Armas.id("act"));
+		public static final StreamCodec<ByteBuf, Act> CODEC = StreamCodec.composite(ByteBufCodecs.BOOL, Act::on, Act::new);
+		@Override public Type<Act> type() { return TYPE; }
+	}
+	/** Señalar lo que se está mirando. */
+	public record Point() implements CustomPacketPayload {
+		public static final Type<Point> TYPE = new Type<>(Armas.id("point"));
+		public static final StreamCodec<ByteBuf, Point> CODEC = StreamCodec.unit(new Point());
+		@Override public Type<Point> type() { return TYPE; }
+	}
+	/** Empieza o acaba la repetición de la última baja. */
+	public record Final(boolean on, String killer, String victim, String gun) implements CustomPacketPayload {
+		public static final Type<Final> TYPE = new Type<>(Armas.id("final"));
+		public static final StreamCodec<ByteBuf, Final> CODEC = StreamCodec.composite(ByteBufCodecs.BOOL, Final::on, ByteBufCodecs.STRING_UTF8, Final::killer, ByteBufCodecs.STRING_UTF8, Final::victim, ByteBufCodecs.STRING_UTF8, Final::gun, Final::new);
+		@Override public Type<Final> type() { return TYPE; }
+	}
+	/** Bala contra el mapa. mat: 0 piedra, 1 metal, 2 madera, 3 cristal, 4 tierra o nieve. */
+	public record Impact(float x, float y, float z, int face, int mat) implements CustomPacketPayload {
+		public static final Type<Impact> TYPE = new Type<>(Armas.id("impact"));
+		public static final StreamCodec<ByteBuf, Impact> CODEC = StreamCodec.composite(ByteBufCodecs.FLOAT, Impact::x, ByteBufCodecs.FLOAT, Impact::y, ByteBufCodecs.FLOAT, Impact::z, ByteBufCodecs.VAR_INT, Impact::face, ByteBufCodecs.VAR_INT, Impact::mat, Impact::new);
+		@Override public Type<Impact> type() { return TYPE; }
+	}
+
 	static void register() {
+		PayloadTypeRegistry.clientboundPlay().register(Pins.TYPE, Pins.CODEC);
+		PayloadTypeRegistry.clientboundPlay().register(Status.TYPE, Status.CODEC);
+		PayloadTypeRegistry.clientboundPlay().register(Final.TYPE, Final.CODEC);
+		PayloadTypeRegistry.clientboundPlay().register(Impact.TYPE, Impact.CODEC);
+		PayloadTypeRegistry.serverboundPlay().register(Act.TYPE, Act.CODEC);
+		PayloadTypeRegistry.serverboundPlay().register(Point.TYPE, Point.CODEC);
 		PayloadTypeRegistry.serverboundPlay().register(Lean.TYPE, Lean.CODEC);
 		PayloadTypeRegistry.clientboundPlay().register(LeanOf.TYPE, LeanOf.CODEC);
 		PayloadTypeRegistry.serverboundPlay().register(Ride.TYPE, Ride.CODEC);
 		PayloadTypeRegistry.serverboundPlay().register(Prop.TYPE, Prop.CODEC);
-		PayloadTypeRegistry.clientboundPlay().register(Disguises.TYPE, Disguises.CODEC);
+		PayloadTypeRegistry.clientboundPlay().register(Disguises.TYPE, Disguises.CODEC); PayloadTypeRegistry.clientboundPlay().register(Boss.TYPE, Boss.CODEC);
 		PayloadTypeRegistry.serverboundPlay().register(Hand.TYPE, Hand.CODEC);
 		PayloadTypeRegistry.serverboundPlay().register(Down.TYPE, Down.CODEC);
 		PayloadTypeRegistry.serverboundPlay().register(Vote.TYPE, Vote.CODEC);

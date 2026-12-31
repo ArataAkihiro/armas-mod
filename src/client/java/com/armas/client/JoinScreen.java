@@ -12,7 +12,6 @@ import net.minecraft.network.chat.Component;
 
 /** Unirse a un amigo: pegar la dirección y entrar. */
 public class JoinScreen extends UiScreen {
-	private static String last = "";
 	private final Screen parent;
 	private EditBox box;
 	private String error = "";
@@ -21,7 +20,7 @@ public class JoinScreen extends UiScreen {
 
 	@Override
 	protected void init() {
-		String before = box == null ? last : box.getValue();
+		String before = box == null ? Prefs.me.address : box.getValue();
 		box = new EditBox(font, width / 2 - 130, height / 2 - 14, 200, 20, Component.literal("Dirección"));
 		box.setMaxLength(120);
 		box.setHint(Component.literal("ejemplo.uk.e4mc.link"));
@@ -37,8 +36,13 @@ public class JoinScreen extends UiScreen {
 	private void join() {
 		String a = box.getValue().strip();
 		if (a.isEmpty() || !ServerAddress.isValidAddress(a)) { error = "Esa dirección no es válida. Pídesela al anfitrión (Esc → Copiar dirección)."; return; }
-		last = a;
-		ConnectScreen.startConnecting(this, minecraft, ServerAddress.parseString(a), new ServerData("Partida", a, ServerData.Type.OTHER), false, null);
+		connect(this, a);
+	}
+	/** Recuerda la dirección para poder volver si se corta. */
+	static void connect(Screen from, String a) {
+		var minecraft = net.minecraft.client.Minecraft.getInstance();
+		Prefs.me.address = a; Prefs.save();
+		ConnectScreen.startConnecting(from, minecraft, ServerAddress.parseString(a), new ServerData("Partida", a, ServerData.Type.OTHER), false, null);
 	}
 
 	@Override public void onClose() { minecraft.gui.setScreen(parent); }

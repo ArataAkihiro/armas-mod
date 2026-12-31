@@ -217,6 +217,7 @@ public class GunTest implements FabricClientGameTest {
 
 	@Override
 	public void runTest(ClientGameTestContext context) {
+		if (System.getProperty("armas.modo", "").startsWith("bots_")) { String m = System.getProperty("armas.modo").substring(5); com.armas.game.Ffa.wanted = java.util.Map.of("sd", "almacen", "flag", "nieve", "dom", "puerto").getOrDefault(m, "zona"); (java.util.Set.of("royale", "prop", "zombies", "ui").contains(m) ? new FinalTest(m) : new BotTest(m)).run(context, m.equals("ui") ? "ffa" : m); return; }
 		if ("vehiculos".equals(System.getProperty("armas.modo"))) { new VehicleTest().run(context, "royale"); return; }
 		if ("choques".equals(System.getProperty("armas.modo"))) { com.armas.game.Ffa.wanted = "zona"; new CrashTest().run(context, "ffa"); return; }
 		if ("prop".equals(System.getProperty("armas.modo"))) { com.armas.game.Ffa.wanted = "puerto"; new PropTest().run(context, "prop"); return; }

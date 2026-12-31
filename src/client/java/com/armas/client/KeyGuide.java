@@ -3,6 +3,7 @@ package com.armas.client;
 import com.armas.GunItem;
 import com.armas.HealItem;
 import com.armas.MeleeItem;
+import com.armas.Net;
 import com.armas.ThrowItem;
 import com.armas.game.Game;
 import java.io.IOException;
@@ -42,13 +43,14 @@ public final class KeyGuide {
 		List<Row> r = new ArrayList<>();
 		var o = mc.options; String title = GunClient.board.title();
 		boolean lobby = title.equals(Game.LOBBY_TITLE), zombies = title.startsWith("ZOMBIES") || title.startsWith("RONDA");
+		if (GunClient.last() != null) return r;
 		if (p.isSpectator()) { add(r, o.keyUp, "moverte"); add(r, GunClient.MAP, "mapa"); add(r, o.keyPlayerList, "jugadores"); return r; }
 		if (GunClient.downed()) { add(r, o.keyUp, "arrastrarte"); add(r, GunClient.MAP, "mapa"); return r; }
 		if (p.isFallFlying()) { r.add(new Row("Ratón", "dirigir la caída")); add(r, GunClient.MAP, "mapa"); return r; }
 		var car = GunClient.vehicle(); String ride = name(o.keySwapOffhand);
 		if (car != null && car.plane()) { add(r, o.keyJump, "saltar"); r.add(new Row("Ratón", "mirar")); add(r, GunClient.MAP, "ver la ruta"); return r; }
 		if (Disguise.mine()) {
-			add(r, o.keyUse, "copiar el bloque que miras"); add(r, o.keyAttack, "fijarte o soltarte"); add(r, GunClient.THROW, "silbar (+3 puntos)"); add(r, GunClient.MELEE, "poner un señuelo"); add(r, GunClient.MAP, "mapa");
+			add(r, o.keyUse, "copiar el bloque que miras"); add(r, o.keyAttack, "fijarte o soltarte"); r.add(new Row("1 - 6", "burlas: dan puntos y pistas")); add(r, GunClient.MELEE, "poner un señuelo"); add(r, GunClient.MAP, "mapa");
 			return r;
 		}
 		if (car != null && car.getControllingPassenger() == p) {
@@ -72,6 +74,9 @@ public final class KeyGuide {
 		if (melee && !(held instanceof MeleeItem)) add(r, GunClient.MELEE, "golpe");
 		if (heal && !(held instanceof HealItem) && p.getHealth() < p.getMaxHealth()) r.add(new Row("4 / 5", "curarte"));
 		if (zombies) add(r, o.keyUse, "comprar y usar");
+		if (GunClient.pins().stream().anyMatch(q -> q.kind() == Net.PIN_ZONE) && title.equals("BUSCAR Y DESTRUIR")) add(r, o.keySwapOffhand, GunClient.status().text().startsWith("Ataca") ? "mantener: colocar bomba" : "mantener: desactivar bomba");
+		if (title.equals("PROP HUNT") && held instanceof GunItem) add(r, o.keySwapOffhand, "escáner (3 por ronda)");
+		if (!lobby) add(r, o.keyPickItem, "señalar a tu equipo");
 		add(r, o.keyInventory, "equipo");
 		if (lobby) { if (ModeScreen.canOpen(mc)) add(r, GunClient.MODE, "elegir modo"); r.add(new Row("Esc", "invitar")); } else add(r, GunClient.MAP, "mapa");
 		return r;

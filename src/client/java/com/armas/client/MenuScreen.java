@@ -8,7 +8,6 @@ import java.util.List;
 import java.util.Optional;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
-import net.minecraft.client.gui.screens.options.OptionsScreen;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.world.Difficulty;
 import net.minecraft.world.level.GameType;
@@ -42,10 +41,11 @@ public class MenuScreen extends UiScreen {
 		for (int i = 0; i < 12; i++) g.fill(0, 0, x + 120 + i * 18, height, 0x1A0C0E12); // sombra hacia la izquierda, para leer bien
 		Ui.text(g, "ARMAS", x - 2, y, 5, Ui.GOLD, 0);
 		Ui.text(g, "Shooter con amigos", x, y + 50, 1, 0xFFD5DAE0, 0);
-		y += 74;
+		y += Prefs.canReturn() ? 62 : 74;
+		if (Prefs.canReturn()) { entry(g, "menu:volver", x, y, "VOLVER A LA PARTIDA", "Se cortó hace poco: recuperas armas y puntos", () -> JoinScreen.connect(this, Prefs.me.address)); y += 30; }
 		entry(g, "menu:crear", x, y, "CREAR PARTIDA", "Abre un lobby e invita a tus amigos", () -> play("lobby"));
 		entry(g, "menu:unirse", x, y + 30, "UNIRSE A UN AMIGO", "Entra con su dirección", () -> minecraft.gui.setScreen(new JoinScreen(this)));
-		entry(g, "menu:opciones", x, y + 60, "OPCIONES", "Controles, vídeo y sonido", () -> minecraft.gui.setScreen(new OptionsScreen(this, minecraft.options)));
+		entry(g, "menu:opciones", x, y + 60, "AJUSTES", "Mira, sensibilidad, controles y sonido", () -> minecraft.gui.setScreen(new PrefsScreen(this)));
 		entry(g, "menu:salir", x, y + 90, "SALIR", "Hasta la próxima", () -> minecraft.stop());
 		String v = "v" + FabricLoader.getInstance().getModContainer("armas").orElseThrow().getMetadata().getVersion().getFriendlyString();
 		Ui.text(g, v, width - 10, height - 14, .85f, 0xFFC0C7CF, 2);
@@ -58,7 +58,7 @@ public class MenuScreen extends UiScreen {
 	}
 
 	public void play(String mode) {
-		deleteOldMatches();
+		deleteOldMatches(); Prefs.match(); Prefs.me.address = "";
 		String id = Game.PREFIX + mode + "-" + System.currentTimeMillis();
 		var settings = new LevelSettings(id, GameType.ADVENTURE, new LevelSettings.DifficultySettings(Difficulty.NORMAL, false, false), false, WorldDataConfiguration.DEFAULT);
 		minecraft.createWorldOpenFlows().createFreshLevel(id, settings, new WorldOptions(0, false, false), reg -> {

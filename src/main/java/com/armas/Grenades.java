@@ -89,6 +89,11 @@ public final class Grenades {
 		}
 		AREAS.removeIf(a -> a.left <= 0);
 	}
+	/** Si el humo tapa la vista entre dos puntos. */
+	static boolean smoky(ServerLevel l, Vec3 a, Vec3 b) {
+		for (Area q : AREAS) if (!q.fire && q.level == l && q.left < 290) { Vec3 c = q.at.add(0, 1, 0), d = b.subtract(a); double t = Math.clamp(c.subtract(a).dot(d) / Math.max(.01, d.lengthSqr()), 0, 1); if (a.add(d.scale(t)).distanceTo(c) < 2.6) return true; }
+		return false;
+	}
 	private static void area(ServerLevel l, Vec3 at, boolean fire, ServerPlayer owner, int ticks) { Area a = new Area(); a.level = l; a.at = at; a.fire = fire; a.owner = owner; a.left = ticks; AREAS.add(a); }
 
 	private static List<LivingEntity> near(ServerLevel l, Vec3 at, double r) { return l.getEntitiesOfClass(LivingEntity.class, AABB.ofSize(at, r * 2, r * 2, r * 2), e -> e.isAlive() && !e.isSpectator() && e.position().distanceTo(at) < r); }
@@ -127,6 +132,7 @@ public final class Grenades {
 			if (e instanceof ServerPlayer p) {
 				double facing = p.getLookAngle().dot(at.subtract(p.getEyePosition()).normalize());
 				int ticks = (int) ((facing > .2 ? 80 : 22) * (1 - d / 20));
+				Bots.dazzle(p, ticks);
 				if (ServerPlayNetworking.canSend(p, Net.Flash.TYPE)) ServerPlayNetworking.send(p, new Net.Flash(ticks));
 			} else if (e instanceof Mob) e.addEffect(new MobEffectInstance(MobEffects.SLOWNESS, 100, 6, false, false));
 		}

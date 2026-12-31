@@ -59,7 +59,7 @@ public final class Inv {
 	}
 
 	/** Coger a mano: cambia el arma o la protección que llevas por la del suelo. */
-	static void take(ServerPlayer p, int id) {
+	public static void take(ServerPlayer p, int id) {
 		if (!p.isAlive() || p.isSpectator() || !(p.level().getEntity(id) instanceof ItemEntity e) || !e.isAlive() || e.distanceTo(p) > 4.5) return;
 		ItemStack s = e.getItem();
 		if (s.has(Armas.LIVE)) return;

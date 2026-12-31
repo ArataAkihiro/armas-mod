@@ -2,7 +2,6 @@ package com.armas.client;
 
 import java.util.List;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
-import net.minecraft.client.gui.screens.options.OptionsScreen;
 import net.minecraft.network.chat.Component;
 
 /** Menú de Esc. */
@@ -19,8 +18,8 @@ public class PauseMenu extends UiScreen {
 		entry(g, "pausa:seguir", x, y, "SEGUIR JUGANDO", "Volver a la partida", this::onClose); y += 28;
 		entry(g, "pausa:equipo", x, y, "EQUIPO", "Armas, accesorios y mochila", () -> { if (!minecraft.player.isSpectator()) minecraft.gui.setScreen(new WeaponScreen()); }); y += 28;
 		if (ModeScreen.canOpen(minecraft)) { entry(g, "pausa:modo", x, y, "CAMBIAR DE MODO", "Solo tú, como anfitrión", () -> minecraft.gui.setScreen(new ModeScreen())); y += 28; }
-		entry(g, "pausa:opciones", x, y, "OPCIONES", "Controles, vídeo y sonido", () -> minecraft.gui.setScreen(new OptionsScreen(this, minecraft.options))); y += 28;
-		entry(g, "pausa:salir", x, y, "SALIR", minecraft.getSingleplayerServer() != null ? "Cierra la partida para todos" : "Volver al menú", () -> minecraft.disconnectFromWorld(Component.literal("Saliendo...")));
+		entry(g, "pausa:opciones", x, y, "AJUSTES", "Mira, sensibilidad, controles y sonido", () -> minecraft.gui.setScreen(new PrefsScreen(this))); y += 28;
+		entry(g, "pausa:salir", x, y, "SALIR", minecraft.getSingleplayerServer() != null ? "Cierra la partida para todos" : "Volver al menú", () -> { Prefs.me.address = ""; Prefs.save(); minecraft.disconnectFromWorld(Component.literal("Saliendo...")); });
 
 		int w = 170, px = width - w - Math.max(16, width / 16), py = Math.max(8, height / 2 - 100);
 		if (px < x + 200) px = x + 206;

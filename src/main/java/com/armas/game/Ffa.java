@@ -1,6 +1,7 @@
 package com.armas.game;
 
 import com.armas.Armas;
+import com.armas.Bots;
 import com.armas.Combat;
 import com.armas.GunItem;
 import com.armas.Inv;
@@ -25,33 +26,38 @@ import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.phys.shapes.CollisionContext;
 
 /** Todos contra todos, duelo por equipos y carrera de armas: comparten mapa. */
-public final class Ffa extends Game {
-	private static final int TARGET = 20;
-	private static final String[] RACE = {"p92", "uzi", "s1897", "ump45", "akm", "p90", "m416", "s12k", "mini14", "beryl", "m249", "slr", "kar98k", "deagle", "r1895"};
+public class Ffa extends Game {
+	static final int TARGET = 20;
+	static final String[] RACE = {"p92", "uzi", "s1897", "ump45", "akm", "p90", "m416", "s12k", "mini14", "beryl", "m249", "slr", "kar98k", "deagle", "r1895"};
 
-	private Field arena;
+	Field arena;
 	/** Mapa elegido por el anfitrión; vacío, uno distinto al azar en cada partida. */
 	public static String wanted = "";
-	private static String lastMap = "";
+	static String lastMap = "";
 	public Field field() { return arena; }
-	private final Map<UUID, Integer> kills = new HashMap<>();
-	private final boolean race, duel;
-	private int restartAt = -1;
-	private final ArrayDeque<Vec3> recent = new ArrayDeque<>();
-	private final Map<UUID, Integer> spawned = new HashMap<>();
+	final Map<UUID, Integer> kills = new HashMap<>();
+	/** duel: hay equipos; solo: gana el equipo con más bajas. */
+	final boolean race, duel, solo;
+	final Replay replay;
+	ServerPlayer lastKiller, lastVictim; String lastGun = "", winner = "";
+	/** El mapa acaba de cambiar. */
+	void mapReady() {}
+	int restartAt = -1;
+	final ArrayDeque<Vec3> recent = new ArrayDeque<>();
+	final Map<UUID, Integer> spawned = new HashMap<>();
 	/** Puntos con objetos por el suelo: al recogerlos, vuelven a los 20 segundos. */
-	private final List<Vec3> spots = new ArrayList<>();
-	private final Map<Vec3, List<ItemEntity>> ground = new HashMap<>();
-	private final Map<Vec3, Integer> refillAt = new HashMap<>();
+	final List<Vec3> spots = new ArrayList<>();
+	final Map<Vec3, List<ItemEntity>> ground = new HashMap<>();
+	final Map<Vec3, Integer> refillAt = new HashMap<>();
 
 	Ffa(MinecraftServer server, String mode) {
 		super(server, "ffa");
-		this.race = mode.equals("race"); this.duel = mode.equals("duel");
+		this.race = mode.equals("race"); this.duel = com.armas.Match.teams(mode); this.solo = mode.equals("duel"); replay = new Replay(level);
 		level.getWorldBorder().setSize(5.9e7); // el prop hunt lo encoge
 		pickMap();
 	}
 
-	private void pickMap() {
+	void pickMap() {
 		var ids = new ArrayList<>(Field.IDS); ids.remove(lastMap);
 		String id = Field.IDS.contains(wanted) ? wanted : ids.get(rnd.nextInt(ids.size()));
 		lastMap = id;
@@ -67,29 +73,52 @@ public final class Ffa extends Game {
 			Vec3 c = arena.spawns.get(rnd.nextInt(arena.spawns.size()));
 			if (spots.stream().allMatch(s -> s.distanceToSqr(c) > 81)) spots.add(c);
 		}
-		scatter();
+		com.armas.Nav.forget();
+		scatter(); mapReady();
 	}
 
-	@Override void stop() { arena.hold(false); }
+	@Override void stop() { replay.stop(server.getPlayerList().getPlayers()); arena.hold(false); for (ServerPlayer p : server.getPlayerList().getPlayers()) send(p, new Net.Status(0, 0, -1, 0, "")); }
 
 	// ---- equipos ----
-	private static final int TEAM_TARGET = 40;
-	private final Map<UUID, Integer> side = new HashMap<>();
-	private final int[] score = new int[2];
-	private boolean swapped;
+	static final int TEAM_TARGET = 40;
+	final Map<UUID, Integer> side = new HashMap<>();
+	final int[] score = new int[2];
+	boolean swapped;
 	/** 0 rojo, 1 azul; quien llega va al equipo con menos gente. */
-	public int side(ServerPlayer p) { return side.computeIfAbsent(p.getUUID(), k -> side.values().stream().mapToInt(v -> v == 0 ? 1 : -1).sum() > 0 ? 1 : 0); }
+	public int side(ServerPlayer p) {
+		Integer s = side.get(p.getUUID());
+		if (s != null) return s;
+		int people = 0, total = 0; // rojos menos azules
+		for (ServerPlayer o : server.getPlayerList().getPlayers()) if (side.containsKey(o.getUUID())) { int v = side.get(o.getUUID()) == 0 ? 1 : -1; total += v; if (!Bots.is(o)) people += v; }
+		boolean bot = Bots.is(p), versus = com.armas.Match.together && com.armas.Match.want(mode(), people().size()) > 0;
+		int to = bot ? total > 0 ? 1 : total < 0 ? 0 : versus ? 1 : 0 : versus ? 0 : people != 0 ? people > 0 ? 1 : 0 : total > 0 ? 1 : 0;
+		side.put(p.getUUID(), to);
+		return to;
+	}
+	@Override ServerPlayer spare() { int red = (int) side.values().stream().filter(v -> v == 0).count(), big = red * 2 > side.size() ? 0 : 1; return Bots.all().stream().filter(b -> !duel || side(b) == big).reduce((a, b) -> b).orElse(null); }
+	@Override public boolean hostile(ServerPlayer a, ServerPlayer b) { return restartAt < 0 && enemies(a, b); }
+	@Override public void fired(ServerPlayer p, Net.Trace t, String cls) { replay.shot(p, t, cls); }
+	/** Merodea hacia donde hay rivales, sin saber exactamente dónde están. */
+	@Override public Vec3 goal(ServerPlayer b, Bots.Mind m) {
+		var foes = foes(b); Vec3 c = foes.isEmpty() ? null : foes.get(rnd.nextInt(foes.size())).position();
+		for (int i = 0; i < 40; i++) { Vec3 v = arena.spawns.get(rnd.nextInt(arena.spawns.size())); if (c == null || v.distanceTo(c) < 24) return v; }
+		return arena.spawns.get(rnd.nextInt(arena.spawns.size()));
+	}
+	@Override java.util.function.Consumer<ServerPlayer> memory(ServerPlayer p) {
+		int k = kills.getOrDefault(p.getUUID(), 0); Integer s = side.get(p.getUUID());
+		return q -> { kills.put(q.getUUID(), k); if (duel && s != null && s != side(q)) { side.put(q.getUUID(), s); hideName(q); if (!q.isSpectator()) spawn(q); } board(); };
+	}
 	public int score(int team) { return score[team]; }
-	private boolean enemies(ServerPlayer a, ServerPlayer b) { return a != b && (!duel || side(a) != side(b)); }
+	boolean enemies(ServerPlayer a, ServerPlayer b) { return a != b && (!duel || side(a) != side(b)); }
 	@Override String teamName(ServerPlayer p) { return !duel ? "armas" : side(p) == 0 ? "armas_rojo" : "armas_azul"; }
 	@Override List<ServerPlayer> mates(ServerPlayer p) { return duel ? server.getPlayerList().getPlayers().stream().filter(o -> side(o) == side(p)).toList() : List.of(); }
 	/** Cada equipo sale por su extremo del mapa; cambian de lado en cada partida. */
 	public boolean home(ServerPlayer p, Vec3 at) { return (side(p) == 0) != swapped ? at.z < -arena.halfZ / 3.0 : at.z > arena.halfZ / 3.0; }
 
 	// ---- rachas ----
-	private record Turret(net.minecraft.world.entity.Mob body, ServerPlayer owner, int until) {}
-	private final Map<UUID, Integer> streaks = new HashMap<>(), radar = new HashMap<>();
-	private final List<Turret> turrets = new ArrayList<>();
+	record Turret(net.minecraft.world.entity.Mob body, ServerPlayer owner, int until) {}
+	final Map<UUID, Integer> streaks = new HashMap<>(), radar = new HashMap<>();
+	final List<Turret> turrets = new ArrayList<>();
 	public int turrets() { return turrets.size(); }
 	public void streak(ServerPlayer p, int n) {
 		int now = server.getTickCount();
@@ -109,8 +138,8 @@ public final class Ffa extends Game {
 			level.addFreshEntity(b); turrets.add(new Turret(b, p, now + 600)); reward(p, "Racha de 7: torreta durante 30 segundos");
 		}
 	}
-	private void reward(ServerPlayer p, String what) { title(p, "", what); level.playSound(null, p.blockPosition(), net.minecraft.sounds.SoundEvents.BEACON_POWER_SELECT, net.minecraft.sounds.SoundSource.PLAYERS, .7f, 1.4f); }
-	private void turretTick(int now) {
+	void reward(ServerPlayer p, String what) { title(p, "", what); level.playSound(null, p.blockPosition(), net.minecraft.sounds.SoundEvents.BEACON_POWER_SELECT, net.minecraft.sounds.SoundSource.PLAYERS, .7f, 1.4f); }
+	void turretTick(int now) {
 		for (Turret t : List.copyOf(turrets)) {
 			if (!t.body.isAlive() || now >= t.until || t.owner.hasDisconnected()) { turrets.remove(t); t.body.discard(); continue; }
 			if (now % 4 != 0) continue;
@@ -129,21 +158,21 @@ public final class Ffa extends Game {
 	}
 
 	// ---- cámara de la baja ----
-	private record Cam(ServerPlayer killer, int until) {}
-	private final Map<UUID, Cam> cams = new HashMap<>();
-	private void endCam(ServerPlayer p) { cams.remove(p.getUUID()); p.setCamera(p); p.setGameMode(GameType.ADVENTURE); }
+	record Cam(ServerPlayer killer, int until) {}
+	final Map<UUID, Cam> cams = new HashMap<>();
+	void endCam(ServerPlayer p) { cams.remove(p.getUUID()); p.setCamera(p); p.setGameMode(GameType.ADVENTURE); }
 
 	// Consultas para las pruebas
 	public long items() { return ground.values().stream().filter(l -> l.getFirst().isAlive()).count(); }
 	public List<ItemEntity> firstSpot() { return ground.get(spots.getFirst()); }
 
-	private void scatter() {
+	void scatter() {
 		ground.values().forEach(l -> l.forEach(e -> e.discard()));
 		ground.clear(); refillAt.clear();
 		spots.forEach(this::place);
 	}
 
-	private void place(Vec3 at) {
+	void place(Vec3 at) {
 		List<ItemStack> what = new ArrayList<>();
 		int n = rnd.nextInt(23);
 		if (n >= 20) { what.add(new ItemStack(Armas.ITEMS.get(n == 22 && rnd.nextInt(3) == 0 && !race ? "sarten" : new String[] {"granada", "humo", "aturdidora", "molotov"}[rnd.nextInt(4)]))); }
@@ -184,7 +213,7 @@ public final class Ffa extends Game {
 
 	/** Punto al azar de todo el mapa, lejos de los rivales, fuera de su vista y de los últimos sitios usados. */
 	public Vec3 spawnPoint(List<Vec3> enemyEyes) { return spawnPoint(enemyEyes, arena.spawns); }
-	private Vec3 spawnPoint(List<Vec3> enemyEyes, List<Vec3> all) {
+	Vec3 spawnPoint(List<Vec3> enemyEyes, List<Vec3> all) {
 		Vec3 best = null;
 		double bestScore = -Double.MAX_VALUE;
 		for (int i = 0; i < 60; i++) {
@@ -199,14 +228,16 @@ public final class Ffa extends Game {
 		return best;
 	}
 
-	private void avoid(Vec3 at) { recent.addLast(at); while (recent.size() > 8) recent.removeFirst(); }
+	void avoid(Vec3 at) { recent.addLast(at); while (recent.size() > 8) recent.removeFirst(); }
 
 	@Override void spawn(ServerPlayer p) {
+		if (replay.playing() && !Bots.is(p)) { p.setGameMode(GameType.SPECTATOR); return; }
 		Cam cam = cams.get(p.getUUID());
 		if (cam != null && cam.killer.isAlive() && !cam.killer.hasDisconnected() && !cam.killer.isSpectator() && restartAt < 0) {
 			p.getInventory().clearContent(); p.setGameMode(GameType.SPECTATOR);
 			put(p, cam.killer.getX(), cam.killer.getY(), cam.killer.getZ()); p.setCamera(cam.killer);
 			title(p, "", "Te ha eliminado " + cam.killer.getScoreboardName() + " con " + (cam.killer.getMainHandItem().isEmpty() ? "las manos" : cam.killer.getMainHandItem().getHoverName().getString()));
+			if (Bots.is(p)) { endCam(p); spawn(p); }
 			return;
 		}
 		cams.remove(p.getUUID());
@@ -218,7 +249,7 @@ public final class Ffa extends Game {
 		equip(p);
 	}
 
-	private void equip(ServerPlayer p) {
+	void equip(ServerPlayer p) {
 		p.getInventory().clearContent();
 		if (race) {
 			extra(p);
@@ -234,7 +265,7 @@ public final class Ffa extends Game {
 		if (!race) Inv.select(p, 0);
 	}
 
-	private void give(ServerPlayer p, int slot, String id) {
+	void give(ServerPlayer p, int slot, String id) {
 		ItemStack s;
 		if (race) s = gun(id, 5);
 		else { // solo la mira básica: el resto de accesorios se buscan por el mapa
@@ -254,24 +285,28 @@ public final class Ffa extends Game {
 		if (victim instanceof ServerPlayer) avoid(victim.position());
 		if (victim instanceof ServerPlayer v) streaks.remove(v.getUUID());
 		if (!(victim instanceof ServerPlayer v) || killer == null || killer == victim || restartAt >= 0) return;
+		lastKiller = killer; lastVictim = v; lastGun = Combat.weapon;
 		cams.put(v.getUUID(), new Cam(killer, server.getTickCount() + 60));
 		if (!race) { int n = streaks.merge(killer.getUUID(), 1, Integer::sum); streak(killer, n); if (n >= 7) streaks.remove(killer.getUUID()); }
 		int k = kills.merge(killer.getUUID(), 1, Integer::sum);
 		killer.heal(6);
-		if (duel) score[side(killer)]++;
-		if (duel ? score[side(killer)] >= TEAM_TARGET : k >= (race ? RACE.length : TARGET)) finish(duel ? "el equipo " + (side(killer) == 0 ? "rojo" : "azul") : killer.getScoreboardName());
+		if (solo) score[side(killer)]++;
+		if (duel ? solo && score[side(killer)] >= com.armas.Match.scale(TEAM_TARGET) : k >= (race ? RACE.length : com.armas.Match.scale(TARGET))) finish(duel ? "el equipo " + (side(killer) == 0 ? "rojo" : "azul") : killer.getScoreboardName());
 		else if (race) equip(killer);
 		board();
 	}
 
 	public void finish(String who) {
 		for (ServerPlayer p : server.getPlayerList().getPlayers()) title(p, "", "Gana " + who);
-		restartAt = server.getTickCount() + 240;
-		summary("Gana " + who);
+		winner = "Gana " + who; restartAt = Integer.MAX_VALUE;
+		if (lastKiller != null && !lastKiller.hasDisconnected() && !lastVictim.hasDisconnected()) replay.begin(lastKiller, lastVictim, lastGun); else over();
 	}
+	void over() { restartAt = server.getTickCount() + 240; lastKiller = lastVictim = null; summary(winner); }
 
 	@Override void tick() {
 		turretTick(server.getTickCount());
+		if (replay.tick(server.getPlayerList().getPlayers())) { for (ServerPlayer p : List.copyOf(server.getPlayerList().getPlayers())) if (!Bots.is(p)) { p.setGameMode(GameType.ADVENTURE); if (p.isAlive()) spawn(p); } over(); }
+		else replay.record(server.getPlayerList().getPlayers());
 		for (ServerPlayer p : server.getPlayerList().getPlayers()) {
 			Cam cam = cams.get(p.getUUID());
 			if (cam != null && p.isAlive() && (server.getTickCount() >= cam.until || !cam.killer.isAlive() || cam.killer.hasDisconnected() || restartAt >= 0)) { endCam(p); spawn(p); }
@@ -283,7 +318,7 @@ public final class Ffa extends Game {
 			swapped = !swapped; score[0] = score[1] = 0; streaks.clear(); radar.clear(); cams.clear();
 			turrets.forEach(q -> q.body.discard()); turrets.clear();
 			pickMap();
-			for (ServerPlayer p : players) { kills.put(p.getUUID(), 0); if (p.isAlive()) spawn(p); }
+			for (ServerPlayer p : players) { kills.put(p.getUUID(), 0); p.setCamera(p); if (p.isSpectator()) p.setGameMode(GameType.ADVENTURE); if (p.isAlive()) spawn(p); }
 			board();
 		}
 		if (now % 20 == 0) board(); // al entrar, el cliente aún no puede recibirlo
@@ -299,13 +334,13 @@ public final class Ffa extends Game {
 		}
 	}
 
-	private void board() {
+	void board() {
 		var players = new ArrayList<>(server.getPlayerList().getPlayers());
 		players.removeIf(p -> !kills.containsKey(p.getUUID()));
 		players.sort(Comparator.comparingInt(p -> -kills.get(p.getUUID())));
 		List<String> lines = new ArrayList<>();
 		if (duel) { lines.add(score[0] + "  Equipo rojo"); lines.add(score[1] + "  Equipo azul"); }
 		players.stream().limit(8).forEach(p -> lines.add(kills.get(p.getUUID()) + "  " + p.getScoreboardName() + (duel ? side(p) == 0 ? " · rojo" : " · azul" : "")));
-		sendBoard(race ? "CARRERA DE ARMAS" : duel ? DUEL_TITLE : FFA_TITLE, lines);
+		sendBoard(race ? "CARRERA DE ARMAS" : solo ? DUEL_TITLE : duel ? modeName(mode()).toUpperCase() : FFA_TITLE, lines);
 	}
 }

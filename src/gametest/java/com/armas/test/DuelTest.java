@@ -98,7 +98,7 @@ public class DuelTest implements FabricClientGameTest {
 		pause(55); check("y vuelves a tu lado armado", server(p -> !p.isSpectator() && p.getCamera() == p && game.home(p, p.position()) && p.getMainHandItem().getItem() instanceof GunItem), server(p -> p.position()));
 
 		// Votación
-		server(p -> { game.finish("el equipo rojo"); return 0; }); pause(12);
+		server(p -> { game.finish("el equipo rojo"); return 0; }); ctx.waitFor(mc -> GunClient.vote().options().size() == 3, 600); pause(8);
 		in.pressKey(com.mojang.blaze3d.platform.InputConstants.KEY_2); pause(6);
 		var vote = ctx.computeOnClient(mc -> GunClient.vote());
 		check("se vota con los números", vote.options().size() == 3 && vote.mine() == 1 && vote.counts().get(1) == 1 && vote.options().getFirst().equals("duel"), vote); ctx.takeScreenshot("66_votacion");

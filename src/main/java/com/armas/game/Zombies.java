@@ -69,7 +69,7 @@ public final class Zombies extends Game {
 		level.getAllEntities().forEach(e -> { if (e instanceof ItemFrame f) old.add(f); });
 		old.forEach(f -> f.discard());
 	}
-	@Override void stop() { clearFrames(); }
+	@Override void stop() { finale = 0; showBoss(); clearFrames(); }
 
 	public Vec3 start() { return map.start.center(); }
 	/** Puesto más cercano al inicio de ese tipo: posición y dirección a la que mira. */
@@ -122,7 +122,7 @@ public final class Zombies extends Game {
 		redraw();
 		open.clear(); opened.clear(); open.add(map.start.id);
 		drops.forEach(d -> d.e.discard()); drops.clear(); spits.clear(); instaUntil = doubleUntil = 0; Combat.bonus = 1;
-		power = false; parts = 0; rescueAt = -1; ko.clear();
+		power = false; parts = 0; rescueAt = -1; ko.clear(); finale = 0; titan = null; com.armas.Nav.forget();
 		perks.clear(); down.clear();
 		round = 0; toSpawn = 0; restartAt = -1; bossPending = false;
 		nextRoundAt = server.getTickCount() + 200;
@@ -191,7 +191,7 @@ public final class Zombies extends Game {
 		if (s.kind().equals("barricada")) {
 			if (!opened.contains(s.arg())) return true;
 			int n = map.board(s.arg(), true, b -> level.getEntitiesOfClass(LivingEntity.class, new AABB(b)).isEmpty());
-			if (n > 0) { int paid = repairs.merge(p.getUUID(), 1, Integer::sum); if (paid <= 8) addPoints(p, 10); say(p, "Barricada reparada", SoundEvents.WOOD_PLACE); }
+			if (n > 0) { com.armas.Nav.forget(); int paid = repairs.merge(p.getUUID(), 1, Integer::sum); if (paid <= 8) addPoints(p, 10); say(p, "Barricada reparada", SoundEvents.WOOD_PLACE); }
 			return true;
 		}
 		if (objective(p, s)) return true;
@@ -200,7 +200,7 @@ public final class Zombies extends Game {
 		ItemStack held = p.getMainHandItem();
 		if (points(p) < cost) { say(p, "Te faltan " + (cost - points(p)) + " puntos", SoundEvents.VILLAGER_NO); return true; }
 		switch (s.kind()) {
-			case "puerta" -> { if (opened.contains(s.arg())) return false; opened.add(s.arg()); map.open(s.arg()); for (String c : s.arg().split("\\|")) open.add(c); }
+			case "puerta" -> { if (opened.contains(s.arg())) return false; opened.add(s.arg()); map.open(s.arg()); com.armas.Nav.forget(); for (String c : s.arg().split("\\|")) open.add(c); }
 			case "arma" -> { if (owns(p, s.arg())) { for (int i = 0; i < 9; i++) if (p.getInventory().getItem(i).is(Armas.ITEMS.get(s.arg()))) ammo(p, p.getInventory().getItem(i)); } else give(p, s.arg()); }
 			case "caja" -> { var options = Armas.GUNS.stream().map(g -> g.stats.id()).filter(id -> !owns(p, id)).toList(); give(p, options.get(rnd.nextInt(options.size()))); }
 			case "municion" -> { for (int i = 0; i < 9; i++) if (p.getInventory().getItem(i).getItem() instanceof GunItem) ammo(p, p.getInventory().getItem(i)); }
@@ -230,15 +230,14 @@ public final class Zombies extends Game {
 	@Override void death(LivingEntity victim, ServerPlayer killer) {
 		if (victim instanceof Mob z && alive.remove(z)) {
 			if (is(z, "Explosivo")) com.armas.Grenades.blast(level, z.position().add(0, 1, 0), 4, 14, z, "");
-			if (killer != null && server.getTickCount() - lastDrop > 400 && rnd.nextInt(18) == 0) { lastDrop = server.getTickCount(); drop(new String[] {"municion", "instantanea", "dobles", "bomba"}[rnd.nextInt(4)], z.position()); }
+			if (killer != null && finale == 0 && server.getTickCount() - lastDrop > 400 && rnd.nextInt(18) == 0) { lastDrop = server.getTickCount(); drop(new String[] {"municion", "instantanea", "dobles", "bomba"}[rnd.nextInt(4)], z.position()); }
 			if (killer != null) addPoints(killer, Combat.lastHead ? 100 : 60); else board(); }
 		if (victim instanceof ServerPlayer p && restartAt < 0) {
 			down.add(p.getUUID());
 			for (ServerPlayer o : server.getPlayerList().getPlayers()) o.sendSystemMessage(Component.literal(p.getScoreboardName() + " ha caído. Volverá si superáis la ronda."));
 			if (fighting().isEmpty()) {
 				for (ServerPlayer o : server.getPlayerList().getPlayers()) title(o, "Fin de la partida", "Habéis llegado a la ronda " + round);
-				summary("Ronda " + round);
-				restartAt = server.getTickCount() + 260;
+				over("Ronda " + round);
 			}
 		}
 	}
@@ -306,7 +305,7 @@ public final class Zombies extends Game {
 				case "municion" -> { for (ServerPlayer p : players) { for (int i = 0; i < 3; i++) if (p.getInventory().getItem(i).getItem() instanceof GunItem g) { ammo(p, p.getInventory().getItem(i)); p.getInventory().getItem(i).set(Armas.AMMO, g.magSize(p.getInventory().getItem(i))); } grenades(p); } }
 				case "instantanea" -> { instaUntil = now + 500; Combat.bonus = 60; }
 				case "dobles" -> doubleUntil = now + 500;
-				default -> { for (Mob z : List.copyOf(alive)) if (z.getMaxHealth() < 600) z.kill(level); for (ServerPlayer p : players) addPoints(p, 300); }
+				default -> { for (Mob z : List.copyOf(alive)) if (z.getMaxHealth() < 600 && z != titan) z.kill(level); for (ServerPlayer p : players) addPoints(p, 300); }
 			}
 		}
 		if (instaUntil > 0 && now >= instaUntil) { instaUntil = 0; Combat.bonus = 1; }
@@ -317,6 +316,9 @@ public final class Zombies extends Game {
 	private boolean power;
 	private int parts, rescueAt = -1;
 	public String goal() {
+		if (restartAt >= 0) return "Partida terminada";
+		if (finale == 1) return "Acabad con el Titán";
+		if (finale == 2) return "¡A la salida! " + Math.max(0, (exitAt - server.getTickCount()) / 20) + " s";
 		if (rescueAt >= 0) return "Resistid: " + Math.max(0, (rescueAt - server.getTickCount()) / 20) + " s";
 		return !power ? "Encended la energía" : parts < 3 ? "Piezas de radio: " + parts + " de 3" : "Usad la radio del inicio";
 	}
@@ -325,7 +327,7 @@ public final class Zombies extends Game {
 			case "energia" -> { if (power) return true; power = true; news("Energía encendida: ya funcionan las ventajas y las mejoras"); }
 			case "pieza" -> { parts++; map.take(s); news("Pieza de radio: " + parts + " de 3"); }
 			case "radio" -> {
-				if (rescueAt >= 0) return true;
+				if (rescueAt >= 0 || finale > 0) return true;
 				if (!power || parts < 3) { say(p, "Falta: " + (power ? "" : "energía") + (!power && parts < 3 ? " y " : "") + (parts < 3 ? 3 - parts + " piezas" : ""), SoundEvents.VILLAGER_NO); return true; }
 				rescueAt = server.getTickCount() + 90 * 20; news("¡Rescate en camino! Aguantad 90 segundos");
 			}
@@ -337,14 +339,98 @@ public final class Zombies extends Game {
 	private void news(String s) { for (ServerPlayer o : server.getPlayerList().getPlayers()) { title(o, "", s); level.playSound(null, o.blockPosition(), SoundEvents.BEACON_POWER_SELECT, SoundSource.PLAYERS, .8f, 1); } }
 	private void win() {
 		for (ServerPlayer o : server.getPlayerList().getPlayers()) title(o, "¡Rescatados!", "Habéis escapado en la ronda " + round);
-		rescueAt = -1; summary("Rescatados en la ronda " + round);
-		alive.forEach(z -> z.discard()); alive.clear(); restartAt = server.getTickCount() + 260;
+		rescueAt = -1; over("Rescatados en la ronda " + round);
 	}
 	/** Para las pruebas. */
 	public void soon() { rescueAt = server.getTickCount() + 20; }
 
+	// ---- final: el Titán y la huida ----
+	private int finale, exitAt, waveAt, slamAt = -1, lostAt; // finale: 1 Titán, 2 huida
+	private Mob titan; private Vec3 exit = Vec3.ZERO; private float titanWas = 1; private Vec3 slam = Vec3.ZERO;
+	public Mob titan() { return titan; }
+	public Vec3 exit() { return exit; }
+	public int finale() { return finale; }
+	private void showBoss() { float k = titan == null || !titan.isAlive() ? 0 : titan.getHealth() / titan.getMaxHealth(); for (ServerPlayer p : people()) send(p, new com.armas.Net.Boss(finale == 1 && k > 0 ? "TITÁN" : "", k)); }
+	private void wakeTitan(List<ServerPlayer> players) {
+		finale = 1; rescueAt = -1; instaUntil = 0; Combat.bonus = 1; titanWas = 1; slamAt = -1; waveAt = server.getTickCount() + 120;
+		titan = spawn("titan", spawnPoint(players));
+		attr(titan, Attributes.MAX_HEALTH, Math.min(1000, 450 + 200 * players.size() + 15 * round)); attr(titan, Attributes.MOVEMENT_SPEED, .25); attr(titan, Attributes.ATTACK_DAMAGE, 11); attr(titan, Attributes.SCALE, 2); attr(titan, Attributes.KNOCKBACK_RESISTANCE, 1);
+		titan.setHealth(titan.getMaxHealth()); if (players.size() > 3) titan.addEffect(new net.minecraft.world.effect.MobEffectInstance(net.minecraft.world.effect.MobEffects.RESISTANCE, -1, Math.min(2, players.size() / 4), false, false));
+		// Coraza solo de adorno: no quita daño
+		var suit = Map.of(net.minecraft.world.entity.EquipmentSlot.HEAD, net.minecraft.world.item.Items.NETHERITE_HELMET, net.minecraft.world.entity.EquipmentSlot.CHEST, net.minecraft.world.item.Items.NETHERITE_CHESTPLATE, net.minecraft.world.entity.EquipmentSlot.LEGS, net.minecraft.world.item.Items.NETHERITE_LEGGINGS, net.minecraft.world.entity.EquipmentSlot.FEET, net.minecraft.world.item.Items.NETHERITE_BOOTS);
+		suit.forEach((slot, item) -> { ItemStack s = new ItemStack(item); s.set(net.minecraft.core.component.DataComponents.ATTRIBUTE_MODIFIERS, net.minecraft.world.item.component.ItemAttributeModifiers.EMPTY); titan.setItemSlot(slot, s); });
+		titan.setCustomName(Component.literal("Titán")); titan.setCustomNameVisible(true); titan.setGlowingTag(true);
+		for (ServerPlayer o : people()) title(o, "El Titán", "Derribadlo para poder salir"); for (ServerPlayer o : people()) level.playSound(null, o.blockPosition(), SoundEvents.ENDER_DRAGON_GROWL, SoundSource.HOSTILE, 1, .7f);
+	}
+	private void titan(List<ServerPlayer> players, int now) {
+		if (titan == null || !titan.isAlive() || titan.isRemoved()) { escape(players); return; }
+		if (now % 4 == 0) showBoss();
+		ServerPlayer near = players.stream().min(java.util.Comparator.comparingDouble(p -> p.distanceToSqr(titan))).orElseThrow();
+		// Golpe al suelo: avisa un segundo antes con un círculo
+		if (slamAt < 0 && near.distanceTo(titan) < 5.5 && now % 90 == 0) { slamAt = now + 20; slam = titan.position(); level.playSound(null, titan.blockPosition(), SoundEvents.RAVAGER_ROAR, SoundSource.HOSTILE, 2, .8f); }
+		if (slamAt >= 0) {
+			titan.getNavigation().stop();
+			if (now % 3 == 0) for (int i = 0; i < 36; i++) level.sendParticles(net.minecraft.core.particles.ParticleTypes.FLAME, slam.x + Math.cos(i * Math.PI / 18) * 5, slam.y + .1, slam.z + Math.sin(i * Math.PI / 18) * 5, 1, 0, 0, 0, 0);
+			if (now >= slamAt) { slamAt = -1; level.sendParticles(net.minecraft.core.particles.ParticleTypes.EXPLOSION, slam.x, slam.y + .5, slam.z, 14, 2.5, .2, 2.5, 0); level.playSound(null, slam.x, slam.y, slam.z, SoundEvents.GENERIC_EXPLODE.value(), SoundSource.HOSTILE, 2, .7f); for (ServerPlayer p : players) if (p.position().distanceTo(slam) < 5) p.hurtServer(level, level.damageSources().mobAttack(titan), 11); }
+		}
+		// Piedras a quien se queda lejos
+		if (now % 70 == 0 && near.distanceTo(titan) > 7) { var far = players.stream().filter(p -> titan.hasLineOfSight(p) && p.distanceTo(titan) < 32).toList(); if (!far.isEmpty()) { ServerPlayer p = far.get(rnd.nextInt(far.size())); spits.add(new Spit(titan.getEyePosition(), p.position(), now, titan, 9)); level.playSound(null, titan.blockPosition(), SoundEvents.WITHER_SHOOT, SoundSource.HOSTILE, 1.2f, .6f); } }
+		// A dos tercios y a uno llama a los suyos
+		float k = titan.getHealth() / titan.getMaxHealth();
+		if (titanWas > .66f && k <= .66f || titanWas > .33f && k <= .33f) { for (int i = 0; i < 5 + players.size(); i++) spawnZombie(players); news("El Titán llama a la horda"); drop("municion", near.position().add(1, 0, 1)); }
+		titanWas = k;
+		// Si pierde de vista a todos, reaparece cerca
+		if (players.stream().anyMatch(titan::hasLineOfSight)) lostAt = now; else if (now - lostAt > 160) { lostAt = now; Vec3 v = spawnPoint(players); titan.teleportTo(v.x, v.y, v.z); level.sendParticles(net.minecraft.core.particles.ParticleTypes.LARGE_SMOKE, v.x, v.y + 1, v.z, 60, 1, 1.5, 1, .02); }
+	}
+	private void escape(List<ServerPlayer> players) {
+		finale = 2; titan = null; showBoss();
+		Vec3 mid = players.getFirst().position(); var nav = com.armas.Nav.of(level);
+		var far = open.stream().map(id -> map.rooms.get(id)).max(java.util.Comparator.comparingDouble(q -> q.center().distanceToSqr(mid))).orElse(map.start);
+		var cell = nav.cell(far.center()); exit = cell != null ? Vec3.atBottomCenterOf(cell) : far.graves.isEmpty() ? start() : far.graves.getFirst();
+		exitAt = server.getTickCount() + com.armas.Match.scale(20 * (40 + (int) (exit.distanceTo(mid) * .7)));
+		for (ServerPlayer o : people()) title(o, "¡A la salida!", "Esto se derrumba");
+	}
+	private boolean out(ServerPlayer p) { return p.position().distanceTo(exit) < 3.8; }
+	private void flee(List<ServerPlayer> players, int now) {
+		if (now % 3 == 0) { level.sendParticles(net.minecraft.core.particles.ParticleTypes.HAPPY_VILLAGER, exit.x, exit.y + 1.2, exit.z, 6, 1.6, 1, 1.6, 0); for (int i = 0; i < 24; i++) level.sendParticles(net.minecraft.core.particles.ParticleTypes.END_ROD, exit.x + Math.cos(i * Math.PI / 12) * 3.6, exit.y + .1, exit.z + Math.sin(i * Math.PI / 12) * 3.6, 1, 0, 0, 0, 0); }
+		if (now % 45 == 0) for (ServerPlayer p : players) { level.playSound(null, p.blockPosition(), SoundEvents.GENERIC_EXPLODE.value(), SoundSource.AMBIENT, .5f, .5f); level.sendParticles(net.minecraft.core.particles.ParticleTypes.ASH, p.getX(), p.getY() + 3, p.getZ(), 60, 5, 1, 5, 0); }
+		var human = players.stream().filter(p -> !com.armas.Bots.is(p)).toList();
+		if (!human.isEmpty() && human.stream().allMatch(this::out) && ko.isEmpty()) { win(); return; }
+		if (now < exitAt) return;
+		if (human.stream().anyMatch(this::out)) { win(); return; }
+		for (ServerPlayer o : people()) title(o, "Derrumbe", "Os habéis quedado a las puertas");
+		over("Atrapados en la ronda " + round);
+	}
+	private void over(String text) { finale = 0; exitAt = 0; showBoss(); summary(text); alive.forEach(z -> z.discard()); alive.clear(); for (UUID id : List.copyOf(ko.keySet())) { ServerPlayer p = server.getPlayerList().getPlayer(id); if (p != null) up(p, 10); } restartAt = server.getTickCount() + 260; }
+	@Override List<com.armas.Net.Pin> pins(ServerPlayer p) {
+		List<com.armas.Net.Pin> out = new ArrayList<>();
+		if (finale == 2) out.add(new com.armas.Net.Pin(com.armas.Net.PIN_FLAG, -1, (float) exit.x, (float) exit.y + 1.8f, (float) exit.z, 0, "SALIDA"));
+		for (UUID id : ko.keySet()) { ServerPlayer o = server.getPlayerList().getPlayer(id); if (o != null && o != p) out.add(new com.armas.Net.Pin(com.armas.Net.PIN_HELP, -1, (float) o.getX(), (float) o.getY() + 1.4f, (float) o.getZ(), 0, "Reanimar a " + o.getScoreboardName())); }
+		return out;
+	}
+	@Override java.util.function.Consumer<ServerPlayer> memory(ServerPlayer p) { // puntos y ventajas ya se guardan por jugador
+		boolean fine = !down.contains(p.getUUID());
+		return q -> { if (fine && down.remove(q.getUUID())) spawn(q); };
+	}
+
+	// ---- bots de apoyo, solo si el anfitrión los pide ----
+	@Override public List<? extends LivingEntity> foes(ServerPlayer b) { return alive.stream().filter(z -> z.isAlive()).toList(); }
+	@Override public boolean rush(ServerPlayer b) { return ko.keySet().stream().anyMatch(id -> !id.equals(b.getUUID())) || finale == 2; }
+	@Override public Vec3 goal(ServerPlayer b, com.armas.Bots.Mind m) {
+		if (finale == 2) return exit;
+		var hurt = ko.keySet().stream().map(id -> server.getPlayerList().getPlayer(id)).filter(o -> o != null && o != b).min(java.util.Comparator.comparingDouble(o -> o.distanceToSqr(b))); if (hurt.isPresent()) return hurt.get().position();
+		var lead = standing().stream().filter(o -> !com.armas.Bots.is(o)).min(java.util.Comparator.comparingDouble(o -> o.distanceToSqr(b))); Vec3 at = lead.map(o -> o.position()).orElse(start());
+		var around = com.armas.Nav.of(level).around(at, 6); return around.isEmpty() ? at : Vec3.atBottomCenterOf(around.get(rnd.nextInt(around.size())));
+	}
+	@Override public boolean wait(ServerPlayer b, com.armas.Bots.Mind m) { return rush(b) || rnd.nextInt(60) > 0; }
+	@Override public void think(ServerPlayer b, com.armas.Bots.Mind m) {
+		boolean help = ko.keySet().stream().map(id -> server.getPlayerList().getPlayer(id)).anyMatch(o -> o != null && o != b && o.distanceTo(b) < 2.2); b.setShiftKeyDown(help);
+		if (ko.containsKey(b.getUUID())) m.goal = null;
+		if (m.job != round) { m.job = round; String[] tier = round < 4 ? new String[] {"ump45", "mini14", "akm"} : round < 9 ? new String[] {"m416", "beryl", "dp28"} : new String[] {"m249", "groza", "mg3"}; if (round % 4 == 1 && round > 1 || guns(b) < 2) { b.getInventory().setItem(0, gun(tier[rnd.nextInt(3)], 4)); b.getInventory().getItem(0).set(Armas.POWER, Math.min(3, round / 5)); } }
+	}
+
 	// ---- escupidores y explosivos ----
-	private record Spit(Vec3 from, Vec3 to, int at, Mob by) {}
+	private record Spit(Vec3 from, Vec3 to, int at, Mob by, float hurt) {}
 	private final List<Spit> spits = new ArrayList<>();
 	private static boolean is(Mob z, String name) { return z.getCustomName() != null && z.getCustomName().getString().equals(name); }
 	private void specials(List<ServerPlayer> players, int now) {
@@ -353,17 +439,17 @@ public final class Zombies extends Game {
 			if (!is(z, "Escupidor") || (now + z.getId()) % 55 != 0) continue;
 			ServerPlayer p = players.stream().filter(o -> o.distanceTo(z) < 18 && z.hasLineOfSight(o)).min(java.util.Comparator.comparingDouble(o -> o.distanceTo(z))).orElse(null);
 			if (p == null) continue;
-			spits.add(new Spit(z.getEyePosition(), p.position(), now, z));
+			spits.add(new Spit(z.getEyePosition(), p.position(), now, z, 0));
 			level.playSound(null, z.blockPosition(), SoundEvents.LLAMA_SPIT, SoundSource.HOSTILE, 1.5f, .7f);
 		}
 		for (Spit q : List.copyOf(spits)) {
 			double k = (now - q.at) / 18.0;
 			Vec3 v = q.from.lerp(q.to, Math.min(1, k)).add(0, Math.sin(Math.min(1, k) * Math.PI) * 1.6, 0);
-			level.sendParticles(net.minecraft.core.particles.ParticleTypes.ITEM_SLIME, v.x, v.y, v.z, 5, .1, .1, .1, 0);
+			level.sendParticles(q.hurt > 0 ? new net.minecraft.core.particles.BlockParticleOption(net.minecraft.core.particles.ParticleTypes.BLOCK, net.minecraft.world.level.block.Blocks.COBBLESTONE.defaultBlockState()) : net.minecraft.core.particles.ParticleTypes.ITEM_SLIME, v.x, v.y, v.z, 5, .1, .1, .1, 0);
 			if (k < 1) continue;
 			spits.remove(q);
 			level.sendParticles(net.minecraft.core.particles.ParticleTypes.SNEEZE, v.x, v.y + .2, v.z, 24, .8, .2, .8, .02);
-			for (ServerPlayer p : players) if (p.position().distanceTo(q.to) < 1.8) p.hurtServer(level, level.damageSources().mobAttack(q.by), 4 + round * .2f);
+			for (ServerPlayer p : players) if (p.position().distanceTo(q.to) < (q.hurt > 0 ? 2.4 : 1.8)) p.hurtServer(level, level.damageSources().mobAttack(q.by), q.hurt > 0 ? q.hurt : 4 + round * .2f);
 		}
 	}
 
@@ -433,12 +519,14 @@ public final class Zombies extends Game {
 		var players = standing();
 		if (players.isEmpty()) return;
 		boosts(players, now); specials(players, now);
-		if (rescueAt >= 0) { if (now >= rescueAt) { win(); return; } if (toSpawn < 6) toSpawn = 12; if (now % 20 == 0) board(); }
+		if (rescueAt >= 0) { if (now >= rescueAt) { wakeTitan(players); return; } if (toSpawn < 6) toSpawn = 12; if (now % 20 == 0) board(); }
+		if (finale == 1) { nextRoundAt = -1; titan(players, now); if (alive.size() < 5 && now >= waveAt) toSpawn = Math.max(toSpawn, 3); if (now % 20 == 0) board(); }
+		else if (finale == 2) { nextRoundAt = -1; if (toSpawn < 6) toSpawn = 12; if (now % 20 == 0) board(); flee(players, now); if (finale == 0) return; }
 		if (nextRoundAt >= 0 && now >= nextRoundAt) startRound();
 		if (nextRoundAt >= 0 && now % 20 == 0) board(); // cuenta atrás
 		alive.removeIf(z -> z.isRemoved() || !z.isAlive());
-		if (toSpawn > 0 && alive.size() < 28 && now % Math.max(6, 24 - round) == 0) spawnZombie(players);
-		if (round > 0 && nextRoundAt < 0 && toSpawn == 0 && alive.isEmpty()) {
+		if (toSpawn > 0 && alive.size() < (finale == 1 ? 9 : 28) && now % Math.max(6, 24 - round) == 0) spawnZombie(players);
+		if (finale == 0 && round > 0 && nextRoundAt < 0 && toSpawn == 0 && alive.isEmpty()) {
 			nextRoundAt = now + BREAK * 20;
 			var back = new HashSet<>(down);
 			down.clear();
@@ -454,7 +542,7 @@ public final class Zombies extends Game {
 		if (now % 30 == 0) for (String key : opened) {
 			var boards = map.boards(key).stream().filter(b -> !level.getBlockState(b).isAir()).toList();
 			if (boards.isEmpty() || alive.stream().noneMatch(z -> boards.stream().anyMatch(b -> b.distToCenterSqr(z.position()) < 5))) continue;
-			map.board(key, false, b -> true);
+			map.board(key, false, b -> true); com.armas.Nav.forget();
 			level.playSound(null, boards.getFirst(), SoundEvents.ZOMBIE_ATTACK_WOODEN_DOOR, SoundSource.HOSTILE, 1, 1);
 		}
 		if (now % 8 == 0) for (ServerPlayer p : players) {

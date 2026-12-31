@@ -87,6 +87,30 @@ public final class GunClient {
 		if (now != sentDown) { sentDown = now; ClientPlayNetworking.send(new Net.Down(now)); }
 	}
 
+	// ---- marcadores del mundo, repetición y sacudida ----
+	static List<Net.Pin> pins = List.of(); static Net.Status status = new Net.Status(0, 0, -1, 0, ""); private static Net.Final last2;
+	public static List<Net.Pin> pins() { return pins; }
+	public static Net.Status status() { return status; }
+	static Net.Boss boss = new Net.Boss("", 0);
+	public static Net.Boss boss() { return boss; }
+	/** La repetición en curso, o null. */
+	public static Net.Final last() { return last2; }
+	static void last(Net.Final f) { last2 = f.on() ? f : null; }
+	private static float jolt; private static int joltAt = -99; private static boolean acting;
+	static void jolt(double x, double z) {
+		var p = Minecraft.getInstance().player; if (p == null || !Prefs.me.shake) return;
+		double a = Math.toRadians(p.getYRot()), dx = x - p.getX(), dz = z - p.getZ(), side = dx * Math.cos(a) + dz * Math.sin(a);
+		jolt = side > 0 ? 3.2f : -3.2f; joltAt = ticks;
+	}
+	public static float jolt(float pt) { float t = ticks + pt - joltAt; return t > 7 || t < 0 ? 0 : jolt * (1 - t / 7) * Mth.cos(t * .9f); }
+	public static float sensitivity() { return ads < .5f ? 1 : (GunItem.zoom(gun()) >= 2 ? Prefs.me.scope : Prefs.me.aim) / 100f; }
+	/** Rueda pulsada: señalar. F mantenida: acción del modo. */
+	private static void signals(Minecraft mc) {
+		while (mc.options.keyPickItem.consumeClick()) if (mc.gui.screen() == null && !mc.player.isSpectator()) ClientPlayNetworking.send(new Net.Point());
+		boolean on = mc.gui.screen() == null && mc.options.keySwapOffhand.isDown();
+		if (on != acting) { acting = on; ClientPlayNetworking.send(new Net.Act(on)); }
+	}
+
 	// ---- votación ----
 	static Net.VoteState vote = new Net.VoteState(List.of(), List.of(), -1, 0);
 	public static Net.VoteState vote() { return vote; }
@@ -125,6 +149,7 @@ public final class GunClient {
 		ClientPlayNetworking.send(new Net.Hand(grenade));
 	}
 
+	private static int tailAt;
 	static float ads, oAds, kick, oKick;
 	static int reloadStart = -1, reloadTicks, ticks, hitUntil, hitKind;
 	static Net.Board board = new Net.Board("", List.of());
@@ -160,9 +185,10 @@ public final class GunClient {
 	/** La tecla de cambiar de mano (F) aquí sirve para coger del suelo. */
 	static void before(Minecraft mc) {
 		if (mc.player == null) { slot = 0; prone = sentDown = com.armas.Stance.mine = false; slide = 0; com.armas.Stance.myLean = sentLean = 0; if (before != null) { mc.options.setCameraType(before); before = null; } return; }
-		stance(mc); drive(mc); Disguise.keys(mc);
+		stance(mc); drive(mc); Disguise.keys(mc); signals(mc);
 		if (!vote.options().isEmpty() && mc.gui.screen() == null) for (int i = 0; i < vote.options().size(); i++) while (mc.options.keyHotbarSlots[i].consumeClick()) ClientPlayNetworking.send(new Net.Vote(i));
 		while (mc.options.keySwapOffhand.consumeClick()) {
+			if (!acting) { acting = true; ClientPlayNetworking.send(new Net.Act(true)); } // un toque rápido también cuenta
 			var e = GunHud.target; var v = nearby(mc);
 			if (vehicle() != null) ClientPlayNetworking.send(new Net.Ride(-1));
 			else if (e != null && e.isAlive() && !mc.player.isSpectator() && (v == null || e.distanceTo(mc.player) < 4)) take(e);
@@ -237,6 +263,9 @@ public final class GunClient {
 
 	private static void shoot(Minecraft mc, ItemStack stack, GunItem item) {
 		ClientPlayNetworking.send(new Net.Fire(mc.player.getYRot(), mc.player.getXRot(), ads > .7f));
+		boolean quiet = GunItem.has(stack, "silencer") || item.stats.id().equals("vss"); // el propio disparo suena al momento, sin esperar al servidor
+		mc.player.playSound(com.armas.Sounds.get(com.armas.Sounds.shot(item.stats, quiet)), quiet ? .6f : 1, .97f + mc.player.getRandom().nextFloat() * .06f);
+		if (!quiet && ticks - tailAt > 4) { tailAt = ticks; mc.player.playSound(com.armas.Sounds.get(com.armas.Sounds.indoors(mc.player) ? "tail_in" : "tail_out"), .55f, 1); }
 		float r = item.recoil(stack) * (mc.player.getPose() == net.minecraft.world.entity.Pose.SWIMMING ? .55f : mc.player.isCrouching() ? .75f : 1);
 		pendingPitch += r * .75f;
 		recover = Math.min(recover + r * .35f, 8);

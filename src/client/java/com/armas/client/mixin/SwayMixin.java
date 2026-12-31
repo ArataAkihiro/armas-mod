@@ -15,6 +15,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 public class SwayMixin {
 	@Inject(method = "extractRenderState", at = @At("RETURN"))
 	private void armas$steady(LocalPlayer player, float pt, FirstPersonHandsAndItemsRenderState s, CallbackInfo ci) {
+		com.armas.client.Reloading.extract(player, s, pt);
 		float a = GunClient.ads(pt);
 		s.xBob = Mth.lerp(a, s.xBob, s.viewXRot);
 		s.yBob = Mth.lerp(a, s.yBob, s.viewYRot);

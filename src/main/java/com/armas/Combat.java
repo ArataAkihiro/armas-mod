@@ -41,12 +41,12 @@ public final class Combat {
 	private static final class Bullet {
 		ServerPlayer owner; ServerLevel level; GunStats gun; Vec3 pos, vel; double travelled; float rangeFactor; int life, power;
 	}
-	private static final class State { double nextShot; int reloadEnd = -1; ItemStack reloading = ItemStack.EMPTY; }
+	private static final class State { double nextShot; int reloadEnd = -1, reloadStart, heard; ItemStack reloading = ItemStack.EMPTY; }
 
 	private static final List<Bullet> BULLETS = new ArrayList<>();
 	private static final Map<UUID, State> STATES = new HashMap<>();
 
-	public static void clear() { BULLETS.clear(); STATES.clear(); bonus = 1; }
+	public static void clear() { BULLETS.clear(); STATES.clear(); LATER.clear(); TAIL.clear(); bonus = 1; }
 	static void forget(ServerPlayer p) { STATES.remove(p.getUUID()); }
 	private static State state(ServerPlayer p) { return STATES.computeIfAbsent(p.getUUID(), k -> new State()); }
 
@@ -81,11 +81,11 @@ public final class Combat {
 		}
 		var trace = new Net.Trace(p.getId(), silenced, g.interval() < .06 ? 3 : g.interval() < .09 ? 2 : 1, shots);
 		for (ServerPlayer o : level.players()) if (o.distanceToSqr(p) < 200 * 200 && ServerPlayNetworking.canSend(o, Net.Trace.TYPE)) ServerPlayNetworking.send(o, trace);
-		sound(level, p, Sounds.get(silenced ? "shot_silenced" : "shot_" + g.cls()), silenced ? .8f : 5, .96f + p.getRandom().nextFloat() * .08f);
-		// Casquillo por la derecha; el fogonazo lo dibuja cada cliente
-		Vec3 look = p.getLookAngle(), right = new Vec3(-look.z, 0, look.x).normalize(), side = eye.add(look.scale(.45)).add(right.scale(.28)).add(0, -.28, 0);
-		level.sendParticles(new net.minecraft.core.particles.ItemParticleOption(ParticleTypes.ITEM, Armas.ITEMS.get("ammo_" + g.ammo())), side.x, side.y, side.z, 0, right.x, .9, right.z, .16);
-		if (g.cls().equals("sr") || g.id().equals("s1897")) sound(level, p, Sounds.get("bolt"), .5f, 1);
+		String id = Sounds.shot(g, silenced);
+		if (com.armas.game.Game.active()) com.armas.game.Game.current().fired(p, trace, id);
+		Bots.heard(p, silenced ? 12 : 55);
+		gunshot(level, p, id, silenced, now);
+		if (g.cls().equals("sr") || g.id().equals("s1897")) LATER.add(new Later(p, null, Vec3.ZERO, g.cls().equals("sr") ? "bolt" : "pump", .6f, 1, now + 7));
 	}
 
 	/** Disparo de una torreta: las bajas cuentan para quien la puso. */
@@ -99,6 +99,25 @@ public final class Combat {
 		if (step(b)) BULLETS.add(b);
 	}
 
+	/** Sonidos que llegan más tarde: el cerrojo, o un disparo lejano. Con to, solo lo oye esa persona. */
+	private record Later(ServerPlayer from, ServerPlayer to, Vec3 at, String id, float volume, float pitch, int when) {}
+	private static final List<Later> LATER = new ArrayList<>();
+	private static final Map<UUID, Integer> TAIL = new HashMap<>();
+	private static void play(ServerPlayer to, String id, Vec3 at, float volume, float pitch) {
+		to.connection.send(new net.minecraft.network.protocol.game.ClientboundSoundPacket(net.minecraft.core.Holder.direct(Sounds.get(id)), SoundSource.PLAYERS, at.x, at.y, at.z, volume, pitch, to.getRandom().nextLong()));
+	}
+	/** De cerca se oye el golpe seco y el eco del sitio; de lejos llega apagado, grave y con retraso. Quien dispara ya se lo ha oído en su cliente. */
+	private static void gunshot(ServerLevel level, ServerPlayer p, String id, boolean silenced, int now) {
+		float pitch = .96f + p.getRandom().nextFloat() * .08f; Vec3 at = p.getEyePosition(); boolean echo = !silenced && now - TAIL.getOrDefault(p.getUUID(), -9) > 4, in = echo && Sounds.indoors(p);
+		if (echo) TAIL.put(p.getUUID(), now);
+		for (ServerPlayer o : level.players()) {
+			if (o == p || Bots.is(o)) continue;
+			double d = o.getEyePosition().distanceTo(at);
+			if (silenced) { if (d < 30) play(o, id, at, .55f, pitch); continue; }
+			if (d < 48) { play(o, id, at, 1, pitch); if (echo) play(o, in ? "tail_in" : "tail_out", at, .5f, 1); }
+			if (d > 26 && d < 260) LATER.add(new Later(p, o, o.getEyePosition().add(at.subtract(o.getEyePosition()).scale(Math.min(1, 22 / d))), id.replace("shot_", "far_"), (float) Math.min(1, (d - 26) / 22) * (float) (1 - d / 290), pitch, now + (int) (d / 17)));
+		}
+	}
 	static void sound(ServerLevel level, ServerPlayer p, SoundEvent sound, float volume, float pitch) {
 		level.playSound(null, p.getX(), p.getEyeY(), p.getZ(), sound, SoundSource.PLAYERS, volume, pitch);
 	}
@@ -116,17 +135,32 @@ public final class Combat {
 		if (!(stack.getItem() instanceof GunItem gun) || st.reloadEnd >= 0 || GunItem.ammo(stack) >= gun.magSize(stack) || reserve(p, gun) == 0) return;
 		st.reloading = stack;
 		st.reloadEnd = p.level().getServer().getTickCount() + gun.reloadTicks(stack);
-		sound(p.level(), p, Sounds.get("mag_out"), .7f, 1);
+		st.reloadStart = p.level().getServer().getTickCount(); st.heard = 0;
+	}
+
+	/** Sin cargador: se meten los cartuchos uno a uno. */
+	public static boolean byHand(GunStats g) { return java.util.Set.of("kar98k", "mosin", "win94", "s1897", "s686", "dbs", "r1895", "r45").contains(g.id()); }
+	/** Los pasos de la recarga suenan cuando toca: sale el cargador, entra otro y se monta el arma. */
+	private static void steps(ServerPlayer p, State st, GunStats g, int now) {
+		float k = (now - st.reloadStart) / (float) Math.max(1, st.reloadEnd - st.reloadStart);
+		float[] at = byHand(g) ? new float[] {.2f, .35f, .5f, .65f, .82f} : new float[] {.1f, .58f, .8f};
+		if (st.heard >= at.length || k < at[st.heard]) return;
+		boolean end = st.heard == at.length - 1;
+		sound(p.level(), p, Sounds.get(end ? g.cls().equals("sg") ? "pump" : g.cls().equals("sr") ? "bolt" : "rack" : byHand(g) ? "shell" : st.heard == 0 ? "mag_out" : "mag_in"), .7f, 1);
+		st.heard++;
 	}
 
 	static void tick(MinecraftServer server) {
+		int time = server.getTickCount();
+		for (Later l : List.copyOf(LATER)) if (time >= l.when) { LATER.remove(l); if (l.from.hasDisconnected()) continue; if (l.to == null) sound(l.from.level(), l.from, Sounds.get(l.id), l.volume, l.pitch); else if (!l.to.hasDisconnected()) play(l.to, l.id, l.at, l.volume, l.pitch); }
 		BULLETS.removeIf(b -> b.owner.isRemoved() || --b.life < 0 || !step(b));
 		for (ServerPlayer p : server.getPlayerList().getPlayers()) {
 			State st = state(p);
 			if (st.reloadEnd < 0) continue;
 			ItemStack stack = p.getMainHandItem();
 			if (stack != st.reloading || !p.isAlive()) { st.reloadEnd = -1; continue; }
-			if (server.getTickCount() < st.reloadEnd) continue;
+			if (stack.getItem() instanceof GunItem q) steps(p, st, q.stats, time);
+			if (time < st.reloadEnd) continue;
 			st.reloadEnd = -1;
 			GunItem gun = (GunItem) stack.getItem();
 			var ammo = Armas.ITEMS.get("ammo_" + gun.stats.ammo());
@@ -139,11 +173,19 @@ public final class Combat {
 				got += take;
 			}
 			stack.set(Armas.AMMO, GunItem.ammo(stack) + got);
-			sound(p.level(), p, Sounds.get("mag_in"), .7f, 1);
 		}
 	}
 
 	private static final java.util.Set<net.minecraft.world.level.block.SoundType> METAL = java.util.Set.of(net.minecraft.world.level.block.SoundType.METAL, net.minecraft.world.level.block.SoundType.IRON, net.minecraft.world.level.block.SoundType.COPPER, net.minecraft.world.level.block.SoundType.CHAIN, net.minecraft.world.level.block.SoundType.ANVIL);
+
+	/** De qué está hecho lo que recibe la bala, para el sonido, las esquirlas y el agujero. */
+	private static int material(net.minecraft.world.level.block.state.BlockState s) {
+		var t = s.getSoundType(); if (METAL.contains(t)) return 1;
+		if (t == net.minecraft.world.level.block.SoundType.GLASS) return 3;
+		if (t == net.minecraft.world.level.block.SoundType.WOOD || s.is(net.minecraft.tags.BlockTags.PLANKS) || s.is(net.minecraft.tags.BlockTags.LOGS)) return 2;
+		if (t == net.minecraft.world.level.block.SoundType.SAND || t == net.minecraft.world.level.block.SoundType.GRAVEL || t == net.minecraft.world.level.block.SoundType.GRASS || t == net.minecraft.world.level.block.SoundType.SNOW || t == net.minecraft.world.level.block.SoundType.WOOL) return 4;
+		return 0;
+	}
 
 	/** Golpe con lo que lleve en la casilla de cuerpo a cuerpo. */
 	static void melee(ServerPlayer p) {
@@ -212,11 +254,13 @@ public final class Combat {
 		}
 		if (target != null) { damage(b, target, at, b.travelled + near); return false; }
 		if (block.getType() != HitResult.Type.MISS) {
-			b.level.sendParticles(new BlockParticleOption(ParticleTypes.BLOCK, b.level.getBlockState(block.getBlockPos())), end.x, end.y, end.z, 6, .05, .05, .05, .05);
 			if (com.armas.game.Game.active()) com.armas.game.Game.current().missed(b.owner, block.getBlockPos());
-			var type = b.level.getBlockState(block.getBlockPos()).getSoundType();
-			if (METAL.contains(type)) { b.level.sendParticles(ParticleTypes.ELECTRIC_SPARK, end.x, end.y, end.z, 5, .05, .05, .05, .25); b.level.playSound(null, end.x, end.y, end.z, net.minecraft.sounds.SoundEvents.CHAIN_HIT, SoundSource.BLOCKS, .8f, 1.5f); }
-			else b.level.playSound(null, end.x, end.y, end.z, type.getHitSound(), SoundSource.BLOCKS, .5f, 1.1f);
+			var state = b.level.getBlockState(block.getBlockPos()); int mat = material(state);
+			var mark = new Net.Impact((float) end.x, (float) end.y, (float) end.z, block.getDirection().get3DDataValue(), mat);
+			for (ServerPlayer o : b.level.players()) if (o.distanceToSqr(end) < 70 * 70 && ServerPlayNetworking.canSend(o, Net.Impact.TYPE)) ServerPlayNetworking.send(o, mark);
+			if (mat == 1) b.level.playSound(null, end.x, end.y, end.z, net.minecraft.sounds.SoundEvents.CHAIN_HIT, SoundSource.BLOCKS, .8f, 1.4f + b.level.getRandom().nextFloat() * .3f);
+			else if (mat == 3) b.level.playSound(null, end.x, end.y, end.z, net.minecraft.sounds.SoundEvents.GLASS_BREAK, SoundSource.BLOCKS, .45f, 1.5f);
+			else b.level.playSound(null, end.x, end.y, end.z, state.getSoundType().getBreakSound(), SoundSource.BLOCKS, .45f, 1.25f + b.level.getRandom().nextFloat() * .2f);
 			return false;
 		}
 		b.travelled += b.vel.length();

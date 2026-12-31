@@ -14,6 +14,7 @@ final class TabList {
 		boolean me = Minecraft.getInstance().player != null && name.equals(Minecraft.getInstance().player.getScoreboardName());
 		Ui.text(g, Ui.fit(name, w - 70), x + 14, y + 1, me ? Ui.GOLD : Ui.WHITE);
 		if (!value.isEmpty()) Ui.text(g, value, x + w - 22, y + 1, 1, Ui.WHITE, 2);
+		if (name.startsWith("Bot ")) { Ui.text(g, "BOT", x + w, y + 2, .7f, Ui.DIM, 2); return; }
 		int ms = p.getLatency(), bars = ms < 80 ? 4 : ms < 150 ? 3 : ms < 300 ? 2 : 1, c = bars > 2 ? Ui.GREEN : bars == 2 ? Ui.GOLD : Ui.RED;
 		for (int i = 0; i < 4; i++) g.fill(x + w - 12 + i * 3, y + 7 - i * 2, x + w - 10 + i * 3, y + 9, i < bars ? c : 0xFF3A424E);
 	}
@@ -27,7 +28,7 @@ final class TabList {
 
 	static void draw(GuiGraphicsExtractor g, Minecraft mc) {
 		if (mc.getConnection() == null) return;
-		var players = mc.getConnection().getListedOnlinePlayers().stream().sorted(Comparator.comparingInt(p -> -number(value(p.getProfile().name())))).limit(14).toList();
+		var players = mc.getConnection().getListedOnlinePlayers().stream().sorted(Comparator.comparingInt(p -> -number(value(p.getProfile().name())))).limit(16).toList();
 		int w = 240, x = (g.guiWidth() - w) / 2, y = 44, h = 30 + players.size() * 14;
 		g.fill(x, y, x + w, y + h, 0xF0161A21); g.fill(x, y, x + w, y + 2, Ui.GOLD);
 		Ui.text(g, GunClient.board.title(), x + 10, y + 9, 1.1f, Ui.WHITE, 0);

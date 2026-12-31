@@ -154,6 +154,9 @@ for line in G.strip().splitlines():
         fb = {'type':'minecraft:empty'}
         if s=='S': fb = M(f'gun/{gid}_irons')
         if s=='C' and mag(mk,z,False): model(f'gun/{gid}_mag', mag(mk,z,False)); fb = M(f'gun/{gid}_mag')
+        if s=='C' and fb['type']!='minecraft:empty':  # al recargar se quita el cargador y se dibuja aparte
+            cases.append({'when':'none','model':{'type':'minecraft:empty'}})
+            for a in ['mag']+[a for a,_,sl in ATT if sl=='C' and 'C' in slots]: out(A+f'items/{gid}_{a}.json', {'model':M(f'gun/{gid}_{a}')})
         if cases: parts.append({'type':'minecraft:select','property':'minecraft:custom_model_data','index':i,'cases':cases,'fallback':fb})
         elif fb['type']!='minecraft:empty': parts.append(fb)
     out(A+f'items/{gid}.json', {'model':{'type':'minecraft:composite','models':parts}})
@@ -173,6 +176,7 @@ for a,n,s in ATT:
       'vertical':[box(3,2,12,6,10,'dark'),box(4,12,13.5,4,12,'steel')],'angled':[box(3,6,10,2,13,'dark',22)],'extmag':[box(3,0,15,5,11,'dark')],
       'quickmag':[box(3,3,13,5,11,'dark'),box(3.4,3,5,4.6,11.4,'red')],'tacstock':[box(3,5,11,3,12,'tan'),box(3.4,3,12,12,14,'dark')]}[a]
     model(f'att_{a}', e, icon); out(A+f'items/{a}.json', {'model':M(f'att_{a}')}); lang[f'item.armas.{a}'] = n
+for a,c in (('casing','brass'),('casing_12','red')): model(a, [box(3 if a=='casing' else 4,6.5,9.5 if a=='casing' else 10.5,3,13,c), box(3.4 if a=='casing' else 4.4,6.3,9.7 if a=='casing' else 10.7,12,13.4,'brass')], icon); out(A+f'items/{a}.json', {'model':M(a)})
 for a,n in AMMO.items():
     c = {'762':'brass','556':'green','9':'tan','45':'gray','12':'red','300':'steel'}[a]
     model(f'ammo_{a}', [box(9,3,9,4,12,c),box(9.2,5,7,3.9,12.1,'dark'),box(7,9,10.5,5,11,'brass')], icon); out(A+f'items/ammo_{a}.json', {'model':M(f'ammo_{a}')}); lang[f'item.armas.ammo_{a}'] = 'Munición '+n

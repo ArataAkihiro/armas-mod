@@ -34,6 +34,8 @@ public abstract class CameraMixin {
 		var mc = Minecraft.getInstance();
 		if (entity != null && entity == mc.player && com.armas.client.Disguise.mine()) { setPosition(position.add(com.armas.game.PropHunt.view(mc.player).subtract(mc.player.getEyePosition()))); return; }
 		if (entity == null || entity != mc.player || !mc.options.getCameraType().isFirstPerson()) return;
+		float jolt = GunClient.jolt(pt);
+		if (jolt != 0) { rotation.rotateZ((float) Math.toRadians(jolt)); rotation.rotateX((float) Math.toRadians(Math.abs(jolt) * .45f)); matrixPropertiesDirty |= 3; }
 		float k = Lean.amount(entity.getUUID(), pt);
 		if (k == 0) return;
 		setPosition(position.add(Stance.shift(mc.player, k)));

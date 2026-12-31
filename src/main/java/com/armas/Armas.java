@@ -92,6 +92,10 @@ public class Armas implements ModInitializer {
 		ServerPlayNetworking.registerGlobalReceiver(Net.Vote.TYPE, (msg, ctx) -> com.armas.game.Game.vote(ctx.player(), msg.choice()));
 		ServerTickEvents.END_SERVER_TICK.register(Grenades::tick);
 		ServerLifecycleEvents.SERVER_STOPPED.register(s -> { Combat.clear(); Grenades.clear(); Stats.clear(); Stance.clear(); });
+		ServerPlayNetworking.registerGlobalReceiver(Net.Act.TYPE, (msg, ctx) -> { if (Game.active()) Game.current().act(ctx.player(), msg.on()); });
+		ServerPlayNetworking.registerGlobalReceiver(Net.Point.TYPE, (msg, ctx) -> { if (Game.active()) Game.current().point(ctx.player()); });
 		Game.register();
+		ServerTickEvents.END_SERVER_TICK.register(Bots::tick);
+		ServerLifecycleEvents.SERVER_STOPPED.register(s -> Bots.clear());
 	}
 }

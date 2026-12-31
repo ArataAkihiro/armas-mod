@@ -158,9 +158,13 @@ public class ExtraTest implements FabricClientGameTest {
 		press("vida"); check("con energía sí", server(p -> p.getMaxHealth()) > 20, server(p -> p.getMaxHealth()));
 		for (int i = 0; i < 3; i++) press("pieza"); check("tres piezas", server(p -> game.goal()).startsWith("Usad la radio"), server(p -> game.goal()));
 		press("radio"); check("rescate en marcha", server(p -> game.goal()).startsWith("Resistid"), server(p -> game.goal())); ctx.takeScreenshot("57_rescate");
-		server(p -> { game.soon(); return 0; }); pause(50);
+		server(p -> { game.soon(); return 0; }); pause(60);
+		check("aparece el Titán con su barra", server(p -> game.titan() != null && game.titan().isAlive()) && ctx.computeOnClient(mc -> GunClient.boss().name()).equals("TITÁN"), server(p -> game.goal())); ctx.takeScreenshot("57b_titan");
+		server(p -> { p.setHealth(p.getMaxHealth()); game.titan().kill(p.level()); return 0; }); pause(10);
+		check("al caer hay que huir", server(p -> game.finale() == 2 && game.goal().startsWith("¡A la salida")) && ctx.computeOnClient(mc -> GunClient.pins().stream().anyMatch(q -> q.label().equals("SALIDA"))), server(p -> game.goal())); ctx.takeScreenshot("57c_huida");
+		server(p -> { game.alive().forEach(k -> k.discard()); var e = game.exit(); p.teleportTo(e.x, e.y, e.z); ana.setHealth(20); ana.teleportTo(e.x + 1, e.y, e.z); return 0; }); pause(8);
 		check("victoria con resumen", ctx.computeOnClient(mc -> GunClient.summaryShown()), ""); pause(40); ctx.takeScreenshot("58_resumen");
-		pause(200); check("empieza otra partida", server(p -> game.goal()).equals("Encended la energía"), server(p -> game.goal()));
+		pause(240); check("empieza otra partida", server(p -> game.goal()).equals("Encended la energía"), server(p -> game.goal()));
 		server(p -> { p.hurtServer(p.level(), p.level().damageSources().generic(), 500); return 0; }); pause(5); boolean ko = server(p -> game.isDown(p));
 		server(p -> { p.level().getServer().getPlayerList().remove(ana); return 0; }); pause(15);
 		check("si no queda nadie en pie, se acaba", ko && server(p -> !game.isDown(p)), ko);

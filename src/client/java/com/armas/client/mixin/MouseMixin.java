@@ -12,6 +12,6 @@ public class MouseMixin {
 	@Redirect(method = "turnPlayer", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/player/LocalPlayer;turn(DD)V"))
 	private void armas$sensitivity(LocalPlayer player, double x, double y) {
 		float zoom = GunClient.zoom(1);
-		player.turn(x / zoom, y / zoom);
+		float k = GunClient.sensitivity(); player.turn(x / zoom * k, y / zoom * k);
 	}
 }
