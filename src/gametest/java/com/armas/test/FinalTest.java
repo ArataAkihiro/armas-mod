@@ -89,7 +89,7 @@ final class FinalTest extends Probe {
 		check("se le puede herir", server(p -> t.getHealth()) < hp - 60, server(p -> t.getHealth()));
 		server(p -> { t.kill(p.level()); return 0; }); pause(8); check("se abre la salida", server(p -> g.finale()) == 2, server(p -> g.goal())); shot("89_salida");
 		Vec3 e = server(p -> g.exit()); server(p -> { p.teleportTo(e.x + 9, e.y, e.z); return 0; }); aim(e.add(0, 1, 0)); pause(8); shot("89b_salida"); server(p -> { p.teleportTo(e.x, e.y, e.z); return 0; }); pause(12);
-		check("salir gana la partida", server(p -> g.finale()) == 0 && ctx.computeOnClient(mc -> GunClient.summaryShown()), server(p -> g.goal())); shot("89c_victoria");
+		check("salir gana la partida", server(p -> g.finale()) == 0 && ctx.computeOnClient(mc -> GunClient.summaryShown()), server(p -> g.goal() + " final " + g.finale() + " estoy " + p.position() + " modo " + p.gameMode() + " vida " + p.getHealth() + " salida " + g.exit())); shot("89c_victoria");
 	}
 
 	private void click(String key) { double[] v = ctx.computeOnClient(mc -> { var c = ((UiScreen) mc.gui.screen()).cells().stream().filter(q -> q.key().equals(key)).findFirst().orElseThrow(() -> new AssertionError("no está " + key)); double s = mc.getWindow().getGuiScale(); return new double[] {(c.x() + c.w() / 2.0) * s, (c.y() + c.h() / 2.0) * s}; }); ctx.getInput().setCursorPos(v[0], v[1]); pause(2); ctx.getInput().pressMouse(0); pause(3); }

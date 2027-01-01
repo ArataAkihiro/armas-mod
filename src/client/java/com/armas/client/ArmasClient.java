@@ -23,6 +23,11 @@ public class ArmasClient implements ClientModInitializer {
 	public void onInitializeClient() {
 		GunClient.init();
 		Tracers.init(); Shells.init(); Prefs.match();
+		ClientPlayNetworking.registerGlobalReceiver(Net.Sky.TYPE, (msg, ctx) -> Sky.set(msg.kind()));
+		ClientPlayNetworking.registerGlobalReceiver(Net.Lamps.TYPE, (msg, ctx) -> Sky.lit(msg.ids()));
+		net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents.END_CLIENT_TICK.register(Sky::tick);
+		// La L de Minecraft abre los logros, que aquí no hay: es la de la linterna
+		net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents.START_CLIENT_TICK.register(mc -> { if (com.armas.game.Game.active() || !GunClient.board.title().isEmpty()) while (mc.options.keyAdvancements.consumeClick()) {} });
 		ClientPlayNetworking.registerGlobalReceiver(Net.Boss.TYPE, (msg, ctx) -> GunClient.boss = msg);
 		ClientPlayNetworking.registerGlobalReceiver(Net.Pins.TYPE, (msg, ctx) -> GunClient.pins = msg.list());
 		ClientPlayNetworking.registerGlobalReceiver(Net.Status.TYPE, (msg, ctx) -> GunClient.status = msg);
@@ -30,6 +35,7 @@ public class ArmasClient implements ClientModInitializer {
 		ClientPlayNetworking.registerGlobalReceiver(Net.Impact.TYPE, (msg, ctx) -> Shells.impact(msg));
 		Disguise.init();
 		for (String id : com.armas.Vehicle.KINDS.keySet()) net.minecraft.client.renderer.entity.EntityRenderers.register(com.armas.Vehicle.type(id), VehicleRenderer::new);
+		net.minecraft.client.renderer.entity.EntityRenderers.register(com.armas.Boss.TYPE, BossRenderer::new);
 		ClientPlayNetworking.registerGlobalReceiver(Net.LeanOf.TYPE, (msg, ctx) -> com.armas.Stance.SEEN.put(msg.who(), msg.dir()));
 		ClientPlayNetworking.registerGlobalReceiver(Net.Disguises.TYPE, (msg, ctx) -> Disguise.set(msg));
 		ClientPlayNetworking.registerGlobalReceiver(Net.Trace.TYPE, (msg, ctx) -> Tracers.add(msg));
@@ -47,7 +53,7 @@ public class ArmasClient implements ClientModInitializer {
 		ClientPlayNetworking.registerGlobalReceiver(Net.Flash.TYPE, (msg, ctx) -> GunClient.flash(msg.ticks()));
 		ClientPlayNetworking.registerGlobalReceiver(Net.Summary.TYPE, (msg, ctx) -> GunClient.summary(msg));
 		ClientPlayNetworking.registerGlobalReceiver(Net.Board.TYPE, (msg, ctx) -> GunClient.board = msg);
-		ClientPlayConnectionEvents.DISCONNECT.register((h, mc) -> { GunClient.board = new Net.Board("", List.of()); GunHud.clear(); MapView.clear(); Tracers.clear(); Disguise.clear(); Lean.clear(); Engine.clear(); GunClient.summary = null; GunClient.vote = new Net.VoteState(List.of(), List.of(), -1, 0); GunClient.flashUntil = 0; GunClient.pins = List.of(); GunClient.boss = new Net.Boss("", 0); GunClient.status = new Net.Status(0, 0, -1, 0, ""); GunClient.last(new Net.Final(false, "", "", "")); if (!Prefs.me.address.isEmpty()) { Prefs.me.leftAt = System.currentTimeMillis(); Prefs.save(); } });
+		ClientPlayConnectionEvents.DISCONNECT.register((h, mc) -> { GunClient.board = new Net.Board("", List.of()); GunHud.clear(); MapView.clear(); Tracers.clear(); Sky.clear(); Disguise.clear(); Lean.clear(); Engine.clear(); GunClient.summary = null; GunClient.vote = new Net.VoteState(List.of(), List.of(), -1, 0); GunClient.flashUntil = 0; GunClient.pins = List.of(); GunClient.boss = new Net.Boss("", 0); GunClient.status = new Net.Status(0, 0, -1, 0, ""); GunClient.last(new Net.Final(false, "", "", "")); if (!Prefs.me.address.isEmpty()) { Prefs.me.leftAt = System.currentTimeMillis(); Prefs.save(); } });
 		ClientPlayNetworking.registerGlobalReceiver(Net.MapImage.TYPE, (msg, ctx) -> MapView.set(msg));
 		ClientPlayNetworking.registerGlobalReceiver(Net.Marks.TYPE, (msg, ctx) -> MapView.marks = msg.list());
 		ClientPlayNetworking.registerGlobalReceiver(Net.Kill.TYPE, (msg, ctx) -> GunHud.kill(msg));

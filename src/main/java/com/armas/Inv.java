@@ -33,8 +33,9 @@ public final class Inv {
 		if (level > 0) { ItemStack w = worn(p, s); return w.isEmpty() || Armas.armorLevel(w) > 0 && Armas.armorLevel(w) < level; }
 		return true;
 	}
+	private static boolean may(ServerPlayer p, ItemStack s) { return !com.armas.game.Game.active() || com.armas.game.Game.current().mayTake(p, s); }
 	/** Lo que alguien tira no vuelve a sus manos por pisarlo. */
-	public static boolean auto(ServerPlayer p, ItemEntity e) { return !p.isSpectator() && e.getOwner() != p && fits(p, e.getItem()); }
+	public static boolean auto(ServerPlayer p, ItemEntity e) { return !p.isSpectator() && e.getOwner() != p && may(p, e.getItem()) && fits(p, e.getItem()); }
 
 	public static void select(ServerPlayer p, int slot) {
 		p.getInventory().setSelectedSlot(slot);
@@ -62,7 +63,7 @@ public final class Inv {
 	public static void take(ServerPlayer p, int id) {
 		if (!p.isAlive() || p.isSpectator() || !(p.level().getEntity(id) instanceof ItemEntity e) || !e.isAlive() || e.distanceTo(p) > 4.5) return;
 		ItemStack s = e.getItem();
-		if (s.has(Armas.LIVE)) return;
+		if (s.has(Armas.LIVE) || !may(p, s)) return;
 		if (single(s)) { ItemStack got = s.copy(); e.discard(); drop(p, give(p, got)); }
 		else if (Armas.armorLevel(s) > 0) {
 			if (Armas.armorLevel(worn(p, s)) == 0 && !worn(p, s).isEmpty()) return; // planeando

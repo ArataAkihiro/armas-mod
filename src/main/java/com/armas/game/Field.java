@@ -27,8 +27,10 @@ import net.minecraft.world.phys.Vec3;
 public abstract class Field {
 	public static final int Y = 64;
 	/** Mapas disponibles, en el orden del menú. */
-	public static final List<String> IDS = List.of("zona", "almacen", "puerto", "nieve");
-	public static String title(String id) { return switch (id) { case "almacen" -> "Almacén"; case "puerto" -> "Puerto"; case "nieve" -> "Base nevada"; default -> "Zona de pruebas"; }; }
+	public static final List<String> IDS = List.of("zona", "almacen", "puerto", "nieve", "metro", "centro");
+	/** Todos, con los que solo usa un modo. */
+	static final List<String> ALL = List.of("zona", "almacen", "puerto", "nieve", "metro", "centro", "banco");
+	public static String title(String id) { return switch (id) { case "banco" -> "Banco central"; case "almacen" -> "Almacén"; case "puerto" -> "Puerto"; case "nieve" -> "Base nevada"; case "metro" -> "Metro"; case "centro" -> "Centro comercial"; default -> "Zona de pruebas"; }; }
 
 	public final String id;
 	/** Centro y medio tamaño. */
@@ -42,15 +44,19 @@ public abstract class Field {
 	private final Set<BlockPos> reached = new HashSet<>();
 	/** Sitios altos a los que se tiene que poder subir andando. */
 	public final List<BlockPos> musts = new ArrayList<>();
+	/** Hojas de puerta, por su mitad de abajo. */
+	public final List<BlockPos> doors = new ArrayList<>();
+	/** Si las dos mitades son iguales. */
+	boolean mirrored = true;
 	protected boolean east;
 	protected int oz;
 
 	protected Field(ServerLevel level, RandomSource rnd, String id, int halfX, int halfZ, int planTop) {
-		this.level = level; this.rnd = rnd; this.id = id; this.cx = IDS.indexOf(id) * 1024; this.halfX = halfX; this.halfZ = halfZ; this.planTop = planTop;
+		this.level = level; this.rnd = rnd; this.id = id; this.cx = ALL.indexOf(id) * 1024; this.halfX = halfX; this.halfZ = halfZ; this.planTop = planTop;
 	}
 
 	static Field build(String id, ServerLevel level, RandomSource rnd) {
-		Field f = switch (id) { case "almacen" -> new Warehouse(level, rnd); case "puerto" -> new Port(level, rnd); case "nieve" -> new Snow(level, rnd); default -> new Arena(level, rnd); };
+		Field f = switch (id) { case "almacen" -> new Warehouse(level, rnd); case "puerto" -> new Port(level, rnd); case "nieve" -> new Snow(level, rnd); case "banco" -> new Bank(level, rnd); case "metro" -> new Metro(level, rnd); case "centro" -> new Mall(level, rnd); default -> new Arena(level, rnd); };
 		f.draw(); f.east = false; f.oz = 0; f.finish();
 		return f;
 	}
@@ -79,6 +85,15 @@ public abstract class Field {
 	protected static Block color(DyeColor c) { return Blocks.CONCRETE.pick(c); }
 	@SafeVarargs protected final <T> T any(T... o) { return o[rnd.nextInt(o.length)]; }
 
+	/** Puerta de dos hojas mirando hacia d: la segunda va hacia +x o +z. */
+	protected void door(int x, int y, int z, Direction d, boolean alongZ) {
+		for (int i = 0; i < 2; i++) for (int h = 0; h < 2; h++) {
+			int px = x + (alongZ ? 0 : i), pz = z + (alongZ ? i : 0); boolean left = (i == 0) == (d == Direction.NORTH || d == Direction.EAST);
+			set(px, y + h, pz, Blocks.SPRUCE_DOOR.defaultBlockState().setValue(BlockStateProperties.HORIZONTAL_FACING, d).setValue(BlockStateProperties.DOUBLE_BLOCK_HALF, h == 0 ? net.minecraft.world.level.block.state.properties.DoubleBlockHalf.LOWER : net.minecraft.world.level.block.state.properties.DoubleBlockHalf.UPPER).setValue(BlockStateProperties.DOOR_HINGE, left ? net.minecraft.world.level.block.state.properties.DoorHingeSide.LEFT : net.minecraft.world.level.block.state.properties.DoorHingeSide.RIGHT));
+			if (h == 0) doors.add(at(px, y, pz));
+		}
+	}
+
 	/** Tramo de escalera de dos de ancho con hueco para la cabeza; el rellano queda al nivel y + steps. */
 	protected void ramp(int x, int y, int z, int steps, Direction d, Block stairs, Block under) {
 		int sx = d.getStepZ() != 0 ? 1 : 0, sz = 1 - sx;
@@ -103,11 +118,12 @@ public abstract class Field {
 				if (!ex && !ez) continue;
 				int k = ex ? z - z0 : x - x0, len = ex ? d : w;
 				boolean window = k % 4 >= 2 && k < len - 2;
-				for (int h = 0; h < 3; h++) set(x, y + h, z, ex && ez ? corner : window && h == 1 ? Blocks.AIR : wall);
+				for (int h = 0; h < 3; h++) set(x, y + h, z, ex && ez ? corner : window && h == 1 ? Blocks.GLASS_PANE : wall);
 			}
 			set(mx, y + 3, mz, Blocks.SEA_LANTERN);
 		}
 		fill(mx, y0, z0, mx + 1, y0 + 2, z0, Blocks.AIR); fill(mx, y0, z1, mx + 1, y0 + 2, z1, Blocks.AIR); fill(x1, y0, mz, x1, y0 + 2, mz + 1, Blocks.AIR);
+		fill(mx, y0 + 2, z0, mx + 1, y0 + 2, z0, corner); door(mx, y0, z0, Direction.NORTH, false); fill(x1, y0 + 2, mz, x1, y0 + 2, mz + 1, corner); door(x1, y0, mz, Direction.EAST, true);
 		int top = y0 + 4 * floors;
 		for (int x = x0; x <= x1; x++) for (int z = z0; z <= z1; z++) if (x == x0 || x == x1 || z == z0 || z == z1) set(x, top, z, wall);
 		for (int f = 0; f < floors; f++) ramp(x0 + 1 + f % 2 * 2, y0 + 4 * f, z0 + 2, 4, Direction.SOUTH, Blocks.SPRUCE_STAIRS, Blocks.SPRUCE_PLANKS);
@@ -152,7 +168,7 @@ public abstract class Field {
 		for (Vec3 v : all) if (reached.contains(BlockPos.containing(v))) spawns.add(v);
 	}
 
-	private double solid(BlockPos p) { var s = level.getBlockState(p).getCollisionShape(level, p); return s.isEmpty() ? 0 : s.max(Direction.Axis.Y); }
+	private double solid(BlockPos p) { if (level.getBlockState(p).getBlock() instanceof net.minecraft.world.level.block.DoorBlock) return 0; var s = level.getBlockState(p).getCollisionShape(level, p); return s.isEmpty() ? 0 : s.max(Direction.Axis.Y); }
 	private boolean stand(BlockPos p) { double under = solid(p.below()); return under > .4 && under <= 1 && solid(p) < .2 && solid(p.above()) == 0; }
 	private Set<BlockPos> walk(BlockPos from) {
 		Set<BlockPos> seen = new HashSet<>(); ArrayDeque<BlockPos> todo = new ArrayDeque<>();

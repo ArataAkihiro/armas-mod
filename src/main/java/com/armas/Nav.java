@@ -25,7 +25,7 @@ public final class Nav {
 	/** El mapa ha cambiado: puertas, señuelos u otro escenario. */
 	public static void forget() { last = null; }
 
-	private double solid(BlockPos p) { var s = level.getBlockState(p).getCollisionShape(level, p); return s.isEmpty() ? 0 : s.max(Direction.Axis.Y); }
+	private double solid(BlockPos p) { if (level.getBlockState(p).getBlock() instanceof net.minecraft.world.level.block.DoorBlock) return 0; var s = level.getBlockState(p).getCollisionShape(level, p); return s.isEmpty() ? 0 : s.max(Direction.Axis.Y); }
 	public boolean stand(BlockPos p) { double u = solid(p.below()); return u > .4 && u <= 1 && solid(p) < .2 && solid(p.above()) == 0 && level.getFluidState(p).isEmpty(); }
 	/** Altura del suelo de esa casilla. */
 	public double floor(BlockPos p) { return p.getY() - 1 + solid(p.below()); }

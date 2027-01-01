@@ -75,12 +75,16 @@ public final class KeyGuide {
 		if (heal && !(held instanceof HealItem) && p.getHealth() < p.getMaxHealth()) r.add(new Row("4 / 5", "curarte"));
 		if (zombies) add(r, o.keyUse, "comprar y usar");
 		if (GunClient.pins().stream().anyMatch(q -> q.kind() == Net.PIN_ZONE) && title.equals("BUSCAR Y DESTRUIR")) add(r, o.keySwapOffhand, GunClient.status().text().startsWith("Ataca") ? "mantener: colocar bomba" : "mantener: desactivar bomba");
+		if (title.equals("ATRACO")) add(r, o.keySwapOffhand, "mantener: tarjeta y taladro");
 		if (title.equals("PROP HUNT") && held instanceof GunItem) add(r, o.keySwapOffhand, "escáner (3 por ronda)");
+		if (Sky.dark() || Sky.lamp() > 0 || title.startsWith("RONDA")) add(r, GunClient.LAMP, Sky.lamp() == 0 ? "linterna" : Sky.lamp() == 1 ? "visión nocturna" : "apagar visión");
+		if (door(mc, p)) add(r, o.keySwapOffhand, "abrir o cerrar la puerta");
 		if (!lobby) add(r, o.keyPickItem, "señalar a tu equipo");
 		add(r, o.keyInventory, "equipo");
 		if (lobby) { if (ModeScreen.canOpen(mc)) add(r, GunClient.MODE, "elegir modo"); r.add(new Row("Esc", "invitar")); } else add(r, GunClient.MAP, "mapa");
 		return r;
 	}
+	private static boolean door(Minecraft mc, LocalPlayer p) { var at = p.position().add(p.getLookAngle().multiply(1, 0, 1).normalize().scale(1.3)); return mc.level.getBlockState(net.minecraft.core.BlockPos.containing(at.x, at.y + .5, at.z)).getBlock() instanceof net.minecraft.world.level.block.DoorBlock; }
 	private static void add(List<Row> r, KeyMapping k, String what) { r.add(new Row(name(k), what)); }
 
 	static void draw(GuiGraphicsExtractor g, Minecraft mc, LocalPlayer p, int w, int h) {

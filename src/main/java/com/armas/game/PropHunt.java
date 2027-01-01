@@ -46,7 +46,8 @@ public final class PropHunt extends Game {
 	private static final Identifier STILL = Armas.id("quieto");
 	private static String lastMap = "";
 
-	private Field arena;
+	private Field arena; private Scene scene;
+	@Override public Scene scene() { return scene; }
 	private State state = State.WAIT;
 	private int timer, round, rounds;
 	private Vec3 den = Vec3.ZERO; // de donde salen los cazadores
@@ -65,9 +66,9 @@ public final class PropHunt extends Game {
 		var ids = new ArrayList<>(Field.IDS); ids.remove(lastMap);
 		String id = Field.IDS.contains(Ffa.wanted) ? Ffa.wanted : ids.get(rnd.nextInt(ids.size()));
 		lastMap = id;
-		if (arena != null) { strip(); arena.hold(false); }
+		if (arena != null) { strip(); scene.close(); arena.hold(false); }
 		arena = map("campo-" + id, () -> Field.build(id, level, rnd));
-		arena.hold(true); redraw(); drawMap(); furnish();
+		arena.hold(true); scene = new Scene(level, arena, rnd, false); redraw(); drawMap(); furnish();
 		server.setRespawnData(net.minecraft.world.level.storage.LevelData.RespawnData.of(level.dimension(), BlockPos.containing(arena.spawns.getFirst()), 0, 0));
 		den = arena.spawns.get(rnd.nextInt(arena.spawns.size()));
 		border(wide());
@@ -281,7 +282,7 @@ public final class PropHunt extends Game {
 		for (ServerPlayer p : all()) if (p.isAlive()) spawn(p);
 	}
 	@Override void stop() {
-		clean(); strip(); props.clear(); send(); arena.hold(false);
+		clean(); strip(); props.clear(); send(); scene.close(); arena.hold(false);
 		for (ServerPlayer p : all()) human(p);
 		level.getWorldBorder().setSize(5.9e7);
 	}

@@ -22,6 +22,8 @@ abstract class Probe {
 	void look(double yaw, double pitch) { ctx.runOnClient(mc -> { mc.player.setYRot((float) yaw); mc.player.setXRot((float) pitch); }); }
 	void pause(int n) { ctx.waitTicks(n); }
 	void shot(String name) { ctx.takeScreenshot(name); }
+	/** Foto limpia, sin marcadores, para las tarjetas del menú. */
+	void card(String name) { ctx.runOnClient(mc -> { if (!mc.gui.hud.isHidden()) mc.gui.hud.toggle(); }); pause(3); ctx.takeScreenshot(net.fabricmc.fabric.api.client.gametest.v1.screenshot.TestScreenshotOptions.of(name).disableCounterPrefix().withSize(1280, 720)); ctx.runOnClient(mc -> { if (mc.gui.hud.isHidden()) mc.gui.hud.toggle(); }); }
 	void key(int k) { ctx.getInput().pressKey(k); }
 	abstract void play();
 	void run(ClientGameTestContext c, String mode) {

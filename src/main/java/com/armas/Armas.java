@@ -44,6 +44,8 @@ public class Armas implements ModInitializer {
 
 	public static Identifier id(String path) { return Identifier.fromNamespaceAndPath(ID, path); }
 
+	/** Barril explosivo. */
+	public static net.minecraft.world.level.block.Block DRUM;
 	private static <T extends Item> T item(String name, Function<Item.Properties, T> make) {
 		ResourceKey<Item> key = ResourceKey.create(Registries.ITEM, id(name));
 		T item = Registry.register(BuiltInRegistries.ITEM, key, make.apply(new Item.Properties().setId(key)));
@@ -69,8 +71,10 @@ public class Armas implements ModInitializer {
 		item("cuchillo", p -> new MeleeItem("cuchillo", 8, 10, p.stacksTo(1)));
 		item("sarten", p -> new MeleeItem("sarten", 13, 18, p.stacksTo(1)));
 		for (String a : new String[] {"coche", "moto", "barca", "avion"}) item(a, p -> new Item(p.stacksTo(1))); // dan el modelo y el icono de las bajas
+		DRUM = Registry.register(BuiltInRegistries.BLOCK, id("barril"), new net.minecraft.world.level.block.Block(net.minecraft.world.level.block.state.BlockBehaviour.Properties.of().setId(ResourceKey.create(Registries.BLOCK, id("barril"))).strength(-1, 3600000).noOcclusion().sound(net.minecraft.world.level.block.SoundType.METAL)));
 		Sounds.register();
 		Vehicle.register();
+		Boss.register();
 		Registry.register(BuiltInRegistries.CREATIVE_MODE_TAB, id("main"), FabricCreativeModeTab.builder().title(Component.translatable("itemGroup.armas.main"))
 			.icon(() -> new ItemStack(ITEMS.get("akm"))).displayItems((params, out) -> ITEMS.values().forEach(i -> out.accept(i instanceof GunItem g ? loaded(g) : new ItemStack(i)))).build());
 
@@ -92,6 +96,7 @@ public class Armas implements ModInitializer {
 		ServerPlayNetworking.registerGlobalReceiver(Net.Vote.TYPE, (msg, ctx) -> com.armas.game.Game.vote(ctx.player(), msg.choice()));
 		ServerTickEvents.END_SERVER_TICK.register(Grenades::tick);
 		ServerLifecycleEvents.SERVER_STOPPED.register(s -> { Combat.clear(); Grenades.clear(); Stats.clear(); Stance.clear(); });
+		ServerPlayNetworking.registerGlobalReceiver(Net.Lamp.TYPE, (msg, ctx) -> { if (Game.active()) Game.current().lamp(ctx.player(), msg.on()); });
 		ServerPlayNetworking.registerGlobalReceiver(Net.Act.TYPE, (msg, ctx) -> { if (Game.active()) Game.current().act(ctx.player(), msg.on()); });
 		ServerPlayNetworking.registerGlobalReceiver(Net.Point.TYPE, (msg, ctx) -> { if (Game.active()) Game.current().point(ctx.player()); });
 		Game.register();

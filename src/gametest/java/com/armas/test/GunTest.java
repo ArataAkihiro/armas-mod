@@ -217,12 +217,18 @@ public class GunTest implements FabricClientGameTest {
 
 	@Override
 	public void runTest(ClientGameTestContext context) {
+		System.setProperty("armas.sky", "0"); com.armas.Match.sky = 0; // las pruebas, de día; la de los mapas vivos lo cambia
+		if ("bots_coche".equals(System.getProperty("armas.modo"))) { new DriveTest().run(context, "royale"); return; }
+		if ("bots_heist".equals(System.getProperty("armas.modo"))) { new HeistTest().run(context, "heist"); return; }
+		if ("vivos".equals(System.getProperty("armas.modo"))) { com.armas.game.Ffa.wanted = "zona"; new LivingTest().run(context, "ffa"); return; }
+		if (System.getProperty("armas.modo", "").startsWith("jefes")) { new BossTest(System.getProperty("armas.modo").equals("jefes") ? 1 : 2).run(context, "zombies"); return; }
+		if (java.util.List.of("bots_infect", "bots_shuffle").contains(System.getProperty("armas.modo", ""))) { String m = System.getProperty("armas.modo").substring(5); com.armas.game.Ffa.wanted = m.equals("infect") ? "zona" : "puerto"; new QuickTest(m).run(context, m); return; }
 		if (System.getProperty("armas.modo", "").startsWith("bots_")) { String m = System.getProperty("armas.modo").substring(5); com.armas.game.Ffa.wanted = java.util.Map.of("sd", "almacen", "flag", "nieve", "dom", "puerto").getOrDefault(m, "zona"); (java.util.Set.of("royale", "prop", "zombies", "ui").contains(m) ? new FinalTest(m) : new BotTest(m)).run(context, m.equals("ui") ? "ffa" : m); return; }
 		if ("vehiculos".equals(System.getProperty("armas.modo"))) { new VehicleTest().run(context, "royale"); return; }
 		if ("choques".equals(System.getProperty("armas.modo"))) { com.armas.game.Ffa.wanted = "zona"; new CrashTest().run(context, "ffa"); return; }
 		if ("prop".equals(System.getProperty("armas.modo"))) { com.armas.game.Ffa.wanted = "puerto"; new PropTest().run(context, "prop"); return; }
 		if ("inclinar".equals(System.getProperty("armas.modo"))) { com.armas.game.Ffa.wanted = "zona"; new LeanTest().run(context, "ffa"); return; }
-		if ("campos".equals(System.getProperty("armas.modo"))) { new FieldTest().run(context); return; }
+		if (System.getProperty("armas.modo", "").startsWith("campos")) { new FieldTest(System.getProperty("armas.modo").equals("campos") ? 0 : 3).run(context); return; }
 		com.armas.game.Ffa.wanted = "zona"; // el resto de pruebas conoce este mapa
 		if ("fotos".equals(System.getProperty("armas.modo"))) { PhotoTest.run(context); return; }
 		if ("lobby".equals(System.getProperty("armas.modo"))) { new LobbyTest().runTest(context); return; }

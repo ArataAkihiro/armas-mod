@@ -89,6 +89,27 @@ public final class Grenades {
 		}
 		AREAS.removeIf(a -> a.left <= 0);
 	}
+	/** Lo que debería evitar: una granada a punto de estallar o un fuego. */
+	static Vec3 threat(ServerPlayer p) {
+		for (Live l : LIVE) if (!l.kind.equals("humo") && l.e.level() == p.level() && l.e.position().distanceTo(p.position()) < 6.5 && l.fuse < 40) return l.e.position();
+		for (Area a : AREAS) if (a.fire && a.level == p.level() && a.at.distanceTo(p.position()) < 4) return a.at;
+		return null;
+	}
+	/** Inclinación con la que una granada cae en ese punto; 99 si no hay arco libre. */
+	static float arc(ServerPlayer p, Vec3 to, float yaw) {
+		float best = 99; double miss = 2.6; Vec3 eye = p.getEyePosition(), still = p.getDeltaMovement().multiply(1, 0, 1);
+		for (float pitch = 12; pitch >= -58; pitch -= 3.5f) {
+			Vec3 dir = Vec3.directionFromRotation(pitch, yaw), at = eye.add(dir.scale(.4)).add(0, -.1, 0), v = dir.scale(1.05).add(0, .16, 0).add(still);
+			for (int i = 0; i < 44; i++) {
+				v = v.add(0, -.04, 0); Vec3 next = at.add(v);
+				var hit = p.level().clip(new ClipContext(at, next, ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, p)); at = hit.getLocation();
+				if (hit.getType() != HitResult.Type.MISS) break;
+				v = v.scale(.98);
+			}
+			double d = at.distanceTo(to); if (d < miss) { miss = d; best = pitch; }
+		}
+		return best;
+	}
 	/** Si el humo tapa la vista entre dos puntos. */
 	static boolean smoky(ServerLevel l, Vec3 a, Vec3 b) {
 		for (Area q : AREAS) if (!q.fire && q.level == l && q.left < 290) { Vec3 c = q.at.add(0, 1, 0), d = b.subtract(a); double t = Math.clamp(c.subtract(a).dot(d) / Math.max(.01, d.lengthSqr()), 0, 1); if (a.add(d.scale(t)).distanceTo(c) < 2.6) return true; }
@@ -119,6 +140,7 @@ public final class Grenades {
 		l.sendParticles(ParticleTypes.EXPLOSION, true, true, at.x, at.y, at.z, 6, radius / 5, radius / 6, radius / 5, 0);
 		l.sendParticles(ParticleTypes.LARGE_SMOKE, true, true, at.x, at.y, at.z, 24, radius / 4, .6, radius / 4, .03);
 		sound(l, at, SoundEvents.GENERIC_EXPLODE.value(), 4, 1);
+		var scene = com.armas.game.Game.active() ? com.armas.game.Game.current().scene() : null; if (scene != null) scene.blast(at, radius, owner instanceof ServerPlayer p ? p : null);
 		for (Vehicle v : l.getEntitiesOfClass(Vehicle.class, AABB.ofSize(at, radius * 2, radius * 2, radius * 2))) v.damage((float) Math.max(0, damage * 3 * (1 - .7 * v.position().distanceTo(at) / radius)), owner instanceof ServerPlayer p ? p : null);
 		for (LivingEntity e : near(l, at, radius)) if (e != owner && sees(l, at, e) || e == owner && owner instanceof ServerPlayer) hurt(l, e, owner, l.damageSources().explosion(owner, owner), (float) (damage * (1 - .8 * e.position().distanceTo(at) / radius)) * (e == owner ? .6f : 1), weapon);
 	}

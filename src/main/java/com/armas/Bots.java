@@ -43,6 +43,15 @@ public final class Bots {
 	private static final int[] REACT = {17, 11, 6, 3}, PAUSE = {17, 11, 7, 4};
 	private static final double[] WOBBLE = {5.2, 2.9, 1.6, .8}, TURN = {9, 15, 24, 38}, SIGHT = {42, 58, 75, 95}, HEAD = {0, .06, .2, .4};
 
+	/** Carácter de cada bot, siempre el mismo para cada nombre: así se les acaba conociendo. */
+	public enum Style {
+		/** Va de frente. */ ASALTO("smg", "sg", "ar"), /** Busca sitios altos y espera. */ TIRADOR("sr", "dmr"), /** Va con los suyos. */ APOYO("lmg", "ar"), /** Rodea. */ FLANCO("smg", "ar");
+		private final List<String> guns;
+		Style(String... guns) { this.guns = List.of(guns); }
+		public boolean likes(String cls) { return guns.contains(cls); }
+	}
+	public static Style style(ServerPlayer p) { String n = p.getScoreboardName().replace("Bot ", ""); for (int i = 0; i < NAMES.length; i++) if (NAMES[i].equals(n)) return Style.values()[i % 4]; return Style.ASALTO; }
+
 	private static final Map<UUID, Mind> MINDS = new LinkedHashMap<>();
 	/** Mientras entra o sale un bot no se avisa por el chat. */
 	public static boolean quiet;
@@ -113,15 +122,16 @@ public final class Bots {
 		public boolean still;
 		/** Memoria libre para cada modo. */
 		public int job, jobAt;
-		private int now, seenAt = -999, spotted, blind, noiseAt, dead, goalAt, pathAt, stuck, strafe = 1, strafeAt, fireAt, burst, errAt, coverAt;
-		private Vec3 lastSeen, noise, was = Vec3.ZERO;
+		private int now, seenAt = -999, spotted, blind, noiseAt, dead, goalAt, pathAt, stuck, strafe = 1, strafeAt, fireAt, burst, errAt, coverAt, hurtAt = -999, hideUntil, campUntil, tossAt, noCar, jam, jams;
+		private Vec3 lastSeen, noise, flank, safe; private int safeAt; private Vehicle car;
+		private Vec3 was = Vec3.ZERO;
 		private float errYaw, errPitch;
 		private List<BlockPos> path = List.of();
 		private int at;
 
 		Mind(ServerPlayer p) { this.p = p; }
 		private void awake() { p.hasChangedDimension(); ((ListenerAccess) p.connection).armas$loaded(); }
-		public void forget() { target = null; goal = null; lastSeen = null; noise = null; path = List.of(); still = false; job = 0; }
+		public void forget() { target = null; goal = null; lastSeen = null; noise = null; flank = null; safe = null; car = null; hideUntil = campUntil = 0; path = List.of(); still = false; job = 0; }
 		/** Va a ese sitio desde ya. */
 		public void go(Vec3 to) { if (goal == null || goal.distanceToSqr(to) > 2) { goal = to; goalAt = now; path = List.of(); pathAt = 0; } }
 		private int skill() { return Math.clamp(Match.level, 0, 3); }
@@ -138,6 +148,7 @@ public final class Bots {
 			}
 			dead = 0;
 			if (Game.active() && !p.isSpectator() && !p.isPassenger()) { Game.current().think(p, this); if (!Game.current().drives(p, this)) act(); }
+			else if (Game.active() && !p.isSpectator() && p.getVehicle() instanceof Vehicle v && !v.plane()) { Game.current().think(p, this); ride(v); }
 			p.doTick();
 			if (now % 8 == 0) p.level().getChunkSource().move(p);
 		}
@@ -145,23 +156,36 @@ public final class Bots {
 		private void act() {
 			Game g = Game.current();
 			if ((now + p.getId()) % 3 == 0) sense(g);
-			boolean armed = g.canFight(p) && arm();
+			if (now % 50 == 0 && g.scene() != null) { int s = com.armas.game.Scene.sky(); g.lamp(p, (s == 1 || s == 4) && style(p) != Style.TIRADOR && target == null && p.getId() % 2 == 0); } // de noche, la mitad patrulla con linterna y la apaga al pelear
+			boolean armed = g.canFight(p) && arm(g);
 			boolean sees = target != null && now - seenAt <= 4;
+			if (flee()) return;
 			if (p.isUsingItem()) { if (sees && p.getHealth() < 14 && p.distanceTo(target) < 12) p.stopUsingItem(); else { p.setSprinting(false); return; } }
-			if (sees && armed) { fight(g); return; }
+			if (sees && armed && p.getMainHandItem().getItem() instanceof GunItem) { fight(g); return; } // si acaba de soltar la venda, saca el arma en el tic siguiente
 			burst = 0;
+			if (!armed && target != null && g.canFight(p) && claw(g, sees)) return;
 			if (!still && p.getHealth() < p.getMaxHealth() * .55 && now - seenAt > 30 && heal()) return;
 			if (armed && p.getMainHandItem().getItem() instanceof GunItem gun && GunItem.ammo(p.getMainHandItem()) < gun.magSize(p.getMainHandItem()) * .6) Combat.reload(p);
 			if (still) { p.setSprinting(false); if (now % 40 == 0) errYaw = p.getYRot() + rnd.nextInt(121) - 60; turn(errYaw, 0, 4); return; }
-			if (lastSeen != null) { // lo ha perdido de vista: va a por él, o le tira algo
-				if (!g.rush(p)) { if (now - seenAt == 14 && rnd.nextInt(4) <= skill() / 2) lob(lastSeen); go(lastSeen); }
-				if (now - seenAt > 130 || p.position().distanceTo(lastSeen) < 2) { lastSeen = null; target = null; goal = null; }
+			// A cubierto: aprovecha para curarse o recargar antes de volver a asomarse
+			if (now < hideUntil && !g.rush(p)) { if (lastSeen != null) turnTo(lastSeen.add(0, 1.4, 0), 12); if (goal != null && p.position().distanceTo(goal) > 1) walk(false); return; }
+			if (lastSeen != null) { // lo ha perdido de vista: le tira algo, lo rodea o va a por él
+				if (!g.rush(p)) {
+					if (now - seenAt > 10 && now > tossAt && rnd.nextInt(5) <= skill()) lob(g, lastSeen, "granada", "molotov", "aturdidora");
+					if (now - seenAt < 12 && flank == null && skill() > 0 && rnd.nextInt(style(p) == Style.FLANCO ? 6 : 30) == 0) flank = around(lastSeen);
+					if (flank != null && (p.position().distanceTo(flank) < 2 || now - seenAt > 200)) flank = null;
+					if (flank != null) go(flank); else if (style(p) != Style.TIRADOR || now - seenAt > 60) go(lastSeen); else { turnTo(lastSeen.add(0, 1.4, 0), 10); return; }
+				}
+				if (now - seenAt > 240 || flank == null && now - seenAt > 130 || p.position().distanceTo(lastSeen) < 2) { lastSeen = null; target = null; goal = null; }
 			} else if (noise != null && !g.rush(p)) {
 				if (now - noiseAt > 160 || p.position().distanceTo(noise) < 6) { noise = null; goal = null; } else go(noise);
 			}
-			if (goal == null || now - goalAt > 500) { goal = g.goal(p, this); goalAt = now; path = List.of(); pathAt = 0; }
+			if (goal == null || now - goalAt > 500) { goal = g.goal(p, this); goalAt = now; path = List.of(); pathAt = 0; campUntil = 0; }
 			if (goal == null) return;
-			if (p.position().distanceTo(goal) < 1.6) { if (g.wait(p, this)) { p.setSprinting(false); if (now % 30 == 0) errYaw = p.getYRot() + rnd.nextInt(161) - 80; turn(errYaw, 0, 7); } else goal = null; return; }
+			if (board(g)) return;
+			boolean there = p.position().distanceTo(goal) < 1.6;
+			if (there && campUntil == 0) campUntil = now + (style(p) == Style.TIRADOR && !g.rush(p) ? 100 + rnd.nextInt(160) : 1);
+			if (there) { if (g.wait(p, this) || now < campUntil) { p.setSprinting(false); if (now % 30 == 0) errYaw = p.getYRot() + rnd.nextInt(161) - 80; turn(errYaw, 0, 7); } else goal = null; return; }
 			walk(true);
 		}
 
@@ -172,7 +196,7 @@ public final class Bots {
 			if (now < blind) { target = null; return; }
 			double range = SIGHT[skill()];
 			Vec3 look = p.getLookAngle();
-			var near = g.foes(p).stream().filter(e -> e.isAlive() && e.level() == p.level() && e.distanceTo(p) < range).sorted(Comparator.comparingDouble(e -> e.distanceToSqr(p) * (e == target ? .4 : 1))).limit(12).toList();
+			var near = g.foes(p).stream().filter(e -> e.isAlive() && e.level() == p.level() && e.distanceTo(p) < com.armas.game.Scene.sight(range, g.lit(e))).sorted(Comparator.comparingDouble(e -> e.distanceToSqr(p) * (e == target ? .4 : 1))).limit(12).toList();
 			for (LivingEntity e : near) {
 				double d = e.distanceTo(p); Vec3 to = e.getEyePosition().subtract(p.getEyePosition()).normalize();
 				boolean aware = e == target && now - seenAt < 60 || d < 4 || look.dot(to) > .35;
@@ -184,14 +208,14 @@ public final class Bots {
 			if (target != null && !target.isAlive()) { target = null; lastSeen = null; goal = null; }
 		}
 		/** Le han dado: se gira hacia quien ha sido. */
-		public void hurtBy(LivingEntity e) { if (target == null || now - seenAt > 20) { target = e; lastSeen = e.position(); turnTo(e.getEyePosition(), 90); } }
+		public void hurtBy(LivingEntity e) { hurtAt = now; if (target == null || now - seenAt > 20) { target = e; lastSeen = e.position(); turnTo(e.getEyePosition(), 90); } }
 
 		// ---- combate ----
-		private boolean arm() {
+		private boolean arm(Game g) {
 			var inv = p.getInventory();
 			if (p.isUsingItem()) return true;
 			int best = -1;
-			for (int i : new int[] {0, 1, 2}) if (inv.getItem(i).getItem() instanceof GunItem) { best = i; break; }
+			for (int i : new int[] {0, 1, 2}) if (inv.getItem(i).getItem() instanceof GunItem gun && (g.refills(p) || GunItem.ammo(inv.getItem(i)) > 0 || Combat.reserve(p, gun) > 0)) { best = i; break; }
 			if (best < 0) return false;
 			if (inv.getSelectedSlot() != best) Inv.select(p, best);
 			GunItem gun = (GunItem) inv.getItem(best).getItem();
@@ -201,16 +225,90 @@ public final class Bots {
 			}
 			return true;
 		}
+		/** Sin arma de fuego: a por él con lo que lleve en la mano, o granadas si las tiene. */
+		private boolean claw(Game g, boolean sees) {
+			var inv = p.getInventory(); if (!(inv.getItem(5).getItem() instanceof MeleeItem)) return false;
+			if (inv.getSelectedSlot() != 5) Inv.select(p, 5);
+			if (!sees) return false;
+			double d = p.distanceTo(target);
+			if (d > 7 && now > tossAt && lob(g, target.position(), "granada", "molotov")) return true;
+			turnTo(target.position().add(0, target.getBbHeight() * .7, 0), TURN[skill()] * 1.6);
+			if (d < 2.7 && now >= fireAt) { Combat.melee(p); fireAt = now + 11 + PAUSE[skill()] / 2; }
+			if (d > 1.3) { go(target.position()); walk(false); p.setSprinting(p.zza > .7); if (d < 5 && d > 2.5 && p.onGround() && rnd.nextInt(12) == 0) p.setJumping(true); }
+			return true;
+		}
 		private boolean heal() {
 			for (int i : new int[] {4, 3}) if (p.getInventory().getItem(i).getItem() instanceof HealItem h) { Inv.select(p, i); h.use(p.level(), p, InteractionHand.MAIN_HAND); return p.isUsingItem(); }
 			return false;
 		}
-		private void lob(Vec3 at) {
-			double d = p.position().distanceTo(at);
-			if (d < 7 || d > 24 || Match.level == 0 && rnd.nextBoolean()) return;
-			float yaw = p.getYRot(), pitch = p.getXRot(); turnTo(at, 360); p.setXRot((float) (-4 - d * 1.1));
-			Grenades.quick(p); p.setYRot(yaw); p.setXRot(pitch);
+		/** Lanza una granada calculando el arco, si no hay compañeros donde va a caer. */
+		private boolean lob(Game g, Vec3 at, String... kinds) {
+			double d = p.position().distanceTo(at); tossAt = now + 25;
+			if (d < 7 || d > 27 || skill() == 0 && rnd.nextBoolean()) return false;
+			ItemStack s = ItemStack.EMPTY;
+			for (String k : kinds) for (int i = 6; i < 9 && s.isEmpty(); i++) if (p.getInventory().getItem(i).getItem() instanceof ThrowItem t && t.id.equals(k)) s = p.getInventory().getItem(i);
+			if (s.isEmpty() || p.level().players().stream().anyMatch(o -> o != p && o.isAlive() && !o.isSpectator() && !g.hostile(p, o) && o.position().distanceTo(at) < 7)) return false;
+			Vec3 to = at.subtract(p.getEyePosition()); float yaw = (float) Math.toDegrees(Math.atan2(-to.x, to.z)), pitch = Grenades.arc(p, at, yaw);
+			if (pitch > 90) return false;
+			float y = p.getYRot(), x = p.getXRot(); p.setYRot(yaw + (float) rnd.nextGaussian() * (4 - skill())); p.setXRot(pitch); Grenades.toss(p, s); p.setYRot(y); p.setXRot(x);
+			tossAt = now + 160 + rnd.nextInt(160);
+			return true;
 		}
+		/** Si tiene una granada o fuego cerca, se aparta. */
+		private boolean flee() {
+			if (skill() == 0 || still) return false;
+			if (now % 4 == 0) { Vec3 bad = Grenades.threat(p); if (bad != null && (safe == null || now > safeAt)) { safe = Nav.of(p.level()).around(p.position(), 8).stream().map(b -> Vec3.atBottomCenterOf(b)).max(Comparator.comparingDouble(v -> Math.min(9, v.distanceTo(bad)) + (clear(bad.add(0, .4, 0), v.add(0, 1, 0)) ? 0 : 4) - v.distanceTo(p.position()) * .3)).orElse(null); safeAt = now + 30; } }
+			if (safe == null) return false;
+			if (now > safeAt || p.position().distanceTo(safe) < 1.2) { safe = null; goal = null; return false; }
+			go(safe); walk(true); return true;
+		}
+		/** Un sitio a su costado y fuera de su vista desde el que entrarle. */
+		private Vec3 around(Vec3 at) {
+			var cells = new ArrayList<>(Nav.of(p.level()).around(at, 13)); Vec3 eye = at.add(0, 1.6, 0), me = p.position().subtract(at).multiply(1, 0, 1).normalize(); Vec3 best = null; double score = 0;
+			for (int i = 0; i < 26 && !cells.isEmpty(); i++) {
+				Vec3 v = Vec3.atBottomCenterOf(cells.get(rnd.nextInt(cells.size()))), d = v.subtract(at).multiply(1, 0, 1); double far = d.length(); if (far < 6) continue;
+				double side = 1 - me.dot(d.normalize()), s = side + (clear(eye, v.add(0, 1.4, 0)) ? 0 : .8); // detrás suma 2; de frente, nada
+				if (side > .6 && s > score) { score = s; best = v; }
+			}
+			return best;
+		}
+
+		// ---- al volante ----
+		/** Con un trecho largo por delante y un coche libre cerca, lo coge. */
+		private boolean board(Game g) {
+			if (car != null && (car.isRemoved() || !car.getPassengers().isEmpty() || p.distanceTo(car) > 24)) { car = null; noCar = now + 200; }
+			if (car == null) {
+				if (now < noCar || now % 20 != 0 || g.rush(p) && skill() < 2 || p.position().distanceTo(goal) < 30 || !g.travels(p)) return false;
+				car = g.cars().stream().filter(v -> !v.isRemoved() && !v.kind.id().equals("barca") && v.getPassengers().isEmpty() && v.health() > .4 && v.distanceTo(p) < 20).min(Comparator.comparingDouble(v -> v.distanceTo(p))).orElse(null);
+				if (car == null) return false;
+				jam = now + 300;
+			}
+			if (now > jam) { car = null; noCar = now + 400; goal = null; return false; }
+			if (p.distanceTo(car) < 3.4) { p.startRiding(car); car = null; jams = 0; jam = 0; path = List.of(); pathAt = 0; return true; }
+			Vec3 keep = goal; goal = car.position(); walk(true); goal = keep; return true;
+		}
+		private void leave(Vehicle v) { v.botGas = v.botWheel = 0; v.botBrake = true; p.stopRiding(); noCar = now + 300; goal = null; path = List.of(); }
+		private void ride(Vehicle v) {
+			Game g = Game.current();
+			if ((now + p.getId()) % 3 == 0) sense(g);
+			boolean sees = target != null && now - seenAt <= 4;
+			if (v.getControllingPassenger() != p) { // de copiloto: dispara, y se baja si el viaje ha terminado
+				if (sees && g.canFight(p) && arm(g)) { boolean was = still; still = true; fight(g); still = was; }
+				jam = v.pace() > .05 && v.getControllingPassenger() != null ? now : jam; if (now - jam > 60 && !(v.getControllingPassenger() != null && Game.current().rush(p))) leave(v); // en la huida esperan sentados a que arranque
+				return;
+			}
+			if (v.health() < .3 || sees && p.distanceTo(target) < 34 && !g.rush(p) && now - hurtAt < 30) { if (v.pace() > .25) { v.botGas = -1; v.botBrake = true; } else leave(v); return; }
+			if (goal == null || now - goalAt > 500) { goal = g.goal(p, this); goalAt = now; path = List.of(); }
+			if (goal == null || p.position().multiply(1, 0, 1).distanceTo(goal.multiply(1, 0, 1)) < 9) { goal = g.goal(p, this); goalAt = now; path = List.of(); if (goal == null || p.position().distanceTo(goal) < 25 || !g.travels(p)) { v.botGas = 0; v.botBrake = true; if (v.pace() < .15) leave(v); return; } }
+			if (path.isEmpty() || now - pathAt > 40) { path = Nav.of(p.level()).path(v.position(), goal); at = 0; pathAt = now; if (path.isEmpty()) { leave(v); return; } }
+			while (at < path.size() - 1 && Math.hypot(path.get(at).getX() + .5 - v.getX(), path.get(at).getZ() + .5 - v.getZ()) < 4) at++;
+			Vec3 to = Vec3.atBottomCenterOf(path.get(Math.min(path.size() - 1, at + 1))).subtract(v.position());
+			float off = Mth.wrapDegrees((float) Math.toDegrees(Math.atan2(-to.x, to.z)) - v.getYRot());
+			if (now < jam) { v.botGas = -1; v.botWheel = off > 0 ? -1 : 1; v.botBrake = false; return; } // marcha atrás tras un choque
+			v.botWheel = Mth.clamp(off / 22, -1, 1); v.botBrake = Math.abs(off) > 60 && v.pace() > .35; v.botGas = Math.abs(off) > 45 && v.pace() > .3 ? 0 : v.pace() > .62 ? .3f : 1;
+			if (now % 20 == 0) { if (v.position().distanceTo(was) < .8) { jam = now + 22; path = List.of(); if (++jams > 4) leave(v); } else if (jams > 0 && v.position().distanceTo(was) > 4) jams--; was = v.position(); }
+		}
+
 		public void turnTo(Vec3 at, double speed) { Vec3 d = at.subtract(p.getEyePosition()); turn((float) Math.toDegrees(Math.atan2(-d.x, d.z)), (float) -Math.toDegrees(Math.atan2(d.y, Math.hypot(d.x, d.z))), speed); }
 		private void turn(float yaw, float pitch, double speed) {
 			float dy = Mth.wrapDegrees(yaw - p.getYRot()), dp = pitch - p.getXRot(), k = (float) Math.min(1, speed / Math.max(.01, Math.hypot(dy, dp)));
@@ -218,7 +316,7 @@ public final class Bots {
 		}
 
 		private void fight(Game g) {
-			ItemStack held = p.getMainHandItem(); GunItem gun = (GunItem) held.getItem(); GunStats s = gun.stats;
+			ItemStack held = p.getMainHandItem(); if (!(held.getItem() instanceof GunItem gun)) return; GunStats s = gun.stats;
 			int k = skill(); double d = p.distanceTo(target);
 			boolean head = (p.getId() + now / 60) % 100 < HEAD[k] * 100;
 			// Adelanta la mira lo que tarda la bala; con menos nivel, a medias
@@ -238,7 +336,12 @@ public final class Bots {
 			// Se mueve mientras dispara; con el cargador vacío o malherido busca dónde cubrirse
 			if (g.rush(p) && goal != null) { walk(false); return; }
 			if (still) return;
-			if ((reloading || p.getHealth() < 7) && k > 0) { if (now > coverAt) { coverAt = now + 50; Vec3 c = cover(); if (c != null) { goal = c; goalAt = now; path = List.of(); pathAt = 0; } } if (goal != null) { walk(false); return; } }
+			boolean hit = now - hurtAt < 12 && burst <= 0 && rnd.nextInt(100) < new int[] {0, 5, 11, 16}[k] / (style(p) == Style.ASALTO ? 3 : 1);
+			if ((reloading || p.getHealth() < 7 || hit) && k > 0 && now > coverAt) {
+				coverAt = now + 60; Vec3 c = cover();
+				if (c != null) { goal = c; goalAt = now; path = List.of(); pathAt = 0; hideUntil = now + 35 + rnd.nextInt(30); if (p.getHealth() < 9 && now > tossAt) lob(g, target.position(), "humo", "aturdidora"); }
+			}
+			if (now < hideUntil && goal != null) { walk(false); return; }
 			double want = switch (s.cls()) { case "sg" -> 7; case "smg", "pistol" -> 13; case "sr" -> 45; case "dmr" -> 34; default -> 24; };
 			if (d > want * 1.4) { go(target.position()); walk(false); return; }
 			goal = null; path = List.of();

@@ -18,7 +18,7 @@ public final class Prefs {
 	int aim = 100, scope = 100, hud = 100, cross = 100, color = 0;
 	boolean dot = false, shake = true, tracers = true;
 	String address = ""; long leftAt;
-	int bots = -1, level = 1, length = 1; boolean together = true;
+	int bots = -1, level = 1, length = 1, sky = -1; boolean together = true;
 
 	static Prefs me = load();
 	private static Prefs load() {
@@ -26,10 +26,10 @@ public final class Prefs {
 		catch (IOException | RuntimeException e) { ArmasClient.LOG.warn("Ajustes ilegibles: se usan los de siempre", e); }
 		return new Prefs();
 	}
-	private void fix() { aim = Math.clamp(aim, 20, 200); scope = Math.clamp(scope, 20, 200); hud = Math.clamp(hud, 70, 140); cross = Math.clamp(cross, 50, 200); color = Math.clamp(color, 0, COLORS.length - 1); bots = Math.clamp(bots, -1, Match.MAX); level = Math.clamp(level, 0, 3); length = Math.clamp(length, 0, 2); if (address == null) address = ""; }
+	private void fix() { aim = Math.clamp(aim, 20, 200); scope = Math.clamp(scope, 20, 200); hud = Math.clamp(hud, 70, 140); cross = Math.clamp(cross, 50, 200); color = Math.clamp(color, 0, COLORS.length - 1); bots = Math.clamp(bots, -1, Match.MAX); level = Math.clamp(level, 0, 3); length = Math.clamp(length, 0, 2); sky = Math.clamp(sky, -1, 4); if (address == null) address = ""; }
 	static void save() { me.fix(); try { Files.writeString(FILE, GSON.toJson(me)); } catch (IOException e) { ArmasClient.LOG.warn("No se pudieron guardar los ajustes", e); } }
 	/** Lleva al servidor propio lo que eligió el anfitrión. Las pruebas fijan los bots aparte. */
-	static void match() { if (System.getProperty("armas.bots") == null) Match.bots = me.bots; Match.level = me.level; Match.length = me.length; Match.together = me.together; }
+	static void match() { if (System.getProperty("armas.bots") == null) Match.bots = me.bots; if (System.getProperty("armas.sky") == null) Match.sky = me.sky; Match.level = me.level; Match.length = me.length; Match.together = me.together; }
 	static int color() { return 0xE0000000 | COLORS[me.color]; }
 	/** Si se cortó una partida ajena hace poco. */
 	static boolean canReturn() { return !me.address.isEmpty() && System.currentTimeMillis() - me.leftAt < 300_000; }

@@ -254,6 +254,8 @@ public final class Combat {
 		}
 		if (target != null) { damage(b, target, at, b.travelled + near); return false; }
 		if (block.getType() != HitResult.Type.MISS) {
+			var scene = com.armas.game.Game.active() ? com.armas.game.Game.current().scene() : null;
+			if (scene != null && scene.hit(block.getBlockPos(), b.owner)) { b.travelled += end.distanceTo(b.pos); b.pos = end; return true; }
 			if (com.armas.game.Game.active()) com.armas.game.Game.current().missed(b.owner, block.getBlockPos());
 			var state = b.level.getBlockState(block.getBlockPos()); int mat = material(state);
 			var mark = new Net.Impact((float) end.x, (float) end.y, (float) end.z, block.getDirection().get3DDataValue(), mat);

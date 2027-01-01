@@ -58,7 +58,7 @@ public abstract class Game {
 	public static final String FFA_TITLE = "TODOS CONTRA TODOS";
 	public static final String DUEL_TITLE = "DUELO POR EQUIPOS";
 	public static final String LOBBY_TITLE = "LOBBY";
-	private static final Set<String> MODES = Set.of("lobby", "duel", "ffa", "race", "zombies", "royale", "prop", "sd", "flag", "dom");
+	private static final Set<String> MODES = Set.of("lobby", "duel", "ffa", "race", "zombies", "royale", "prop", "sd", "flag", "dom", "infect", "shuffle", "heist");
 	/** Mapas ya construidos y armas elegidas: se conservan al cambiar de modo. */
 	private static final Map<String, Object> MAPS = new HashMap<>();
 	private static final Map<UUID, Net.Loadout> LOADOUTS = new HashMap<>();
@@ -68,13 +68,13 @@ public abstract class Game {
 	private static String mode = "lobby";
 
 	public static String mode() { return mode; }
-	public static String modeName(String id) { return switch (id) { case "ffa" -> "Todos contra todos"; case "duel" -> "Duelo por equipos"; case "race" -> "Carrera de armas"; case "zombies" -> "Zombies"; case "royale" -> "Battle royale"; case "prop" -> "Prop hunt"; case "sd" -> "Buscar y destruir"; case "flag" -> "Capturar la bandera"; case "dom" -> "Dominio"; default -> "Lobby"; }; }
+	public static String modeName(String id) { return switch (id) { case "ffa" -> "Todos contra todos"; case "duel" -> "Duelo por equipos"; case "race" -> "Carrera de armas"; case "zombies" -> "Zombies"; case "royale" -> "Battle royale"; case "prop" -> "Prop hunt"; case "sd" -> "Buscar y destruir"; case "flag" -> "Capturar la bandera"; case "dom" -> "Dominio"; case "infect" -> "Infectados"; case "shuffle" -> "Armas al azar"; case "heist" -> "Atraco"; default -> "Lobby"; }; }
 
 	// ---- votación de la siguiente partida ----
 	private static final class Ballot { List<String> options; final Map<UUID, Integer> votes = new HashMap<>(); int end; }
 	private static Ballot ballot;
 	private void openVote() {
-		var others = new ArrayList<>(List.of("ffa", "duel", "race", "zombies", "royale", "prop", "sd", "flag", "dom")); others.remove(mode);
+		var others = new ArrayList<>(List.of("ffa", "duel", "race", "zombies", "royale", "prop", "sd", "flag", "dom", "infect", "shuffle", "heist")); others.remove(mode);
 		ballot = new Ballot();
 		ballot.options = List.of(mode, others.remove(rnd.nextInt(others.size())), others.remove(rnd.nextInt(others.size())));
 		ballot.end = server.getTickCount() + 200;
@@ -116,7 +116,7 @@ public abstract class Game {
 			GameRules.SPAWN_WANDERING_TRADERS, GameRules.NATURAL_HEALTH_REGENERATION, GameRules.SHOW_ADVANCEMENT_MESSAGES, GameRules.SHOW_DEATH_MESSAGES, GameRules.MOB_DROPS, GameRules.MOB_GRIEFING, GameRules.LOCATOR_BAR)) r.set(rule, false, server);
 		for (var rule : List.of(GameRules.IMMEDIATE_RESPAWN, GameRules.KEEP_INVENTORY, GameRules.LIMITED_CRAFTING)) r.set(rule, true, server);
 		r.set(GameRules.RANDOM_TICK_SPEED, 0, server); // nada crece ni se marchita: menos carga
-		time(6000);
+		Scene.sky(this, Scene.DAY);
 	}
 
 	private static final List<ServerPlayer> ARRIVED = new ArrayList<>();
@@ -173,7 +173,7 @@ public abstract class Game {
 	// ---- cambio de modo ----
 	private static Game create(MinecraftServer s, String mode) {
 		Game.mode = MODES.contains(mode) ? mode : "lobby"; ballot = null; com.armas.Stance.clear(); com.armas.Nav.forget(); match++;
-		return switch (mode) { case "ffa", "duel", "race" -> new Ffa(s, mode); case "sd", "flag", "dom" -> new Objective(s, mode); case "zombies" -> new Zombies(s); case "royale" -> new Royale(s); case "prop" -> new PropHunt(s); default -> new Lobby(s); };
+		return switch (mode) { case "ffa", "duel", "race" -> new Ffa(s, mode); case "sd", "flag", "dom" -> new Objective(s, mode); case "infect" -> new Infect(s); case "shuffle" -> new Shuffle(s); case "heist" -> new Heist(s); case "zombies" -> new Zombies(s); case "royale" -> new Royale(s); case "prop" -> new PropHunt(s); default -> new Lobby(s); };
 	}
 
 	boolean host(ServerPlayer p) { return server.isSingleplayerOwner(p.nameAndId()); }
@@ -322,6 +322,14 @@ public abstract class Game {
 	public List<? extends LivingEntity> foes(ServerPlayer b) { return server.getPlayerList().getPlayers().stream().filter(o -> o != b && o.isAlive() && !o.isSpectator() && hostile(b, o)).toList(); }
 	/** Si lo reconoce como rival aunque lo tenga delante. */
 	public boolean spots(ServerPlayer b, LivingEntity e) { return true; }
+	/** Si la munición no se le acaba nunca. */
+	public boolean refills(ServerPlayer b) { return true; }
+	/** Vehículos que puede coger. */
+	public List<com.armas.Vehicle> cars() { return List.of(); }
+	/** Si le compensa ir en coche hasta su destino. */
+	public boolean travels(ServerPlayer b) { return !cars().isEmpty(); }
+	/** Si puede recoger eso del suelo. */
+	public boolean mayTake(net.minecraft.world.entity.player.Player p, ItemStack s) { return true; }
 	/** Si tiene prisa: no se para a pelear. */
 	public boolean rush(ServerPlayer b) { return false; }
 	/** Si se queda en su destino al llegar. */
@@ -340,7 +348,15 @@ public abstract class Game {
 
 	// ---- tecla de acción ----
 	private final Set<UUID> acting = new java.util.HashSet<>();
-	public void act(ServerPlayer p, boolean on) { if (on) acting.add(p.getUUID()); else acting.remove(p.getUUID()); }
+	/** Lo que está vivo en el mapa, si lo hay. */
+	/** Cuánto daño reciben los vehículos en este modo. */
+	public float wreck(com.armas.Vehicle v) { return 1; }
+	public Scene scene() { return null; }
+	private final Set<UUID> lamps = new java.util.HashSet<>();
+	public void lamp(ServerPlayer p, boolean on) { if (on ? lamps.add(p.getUUID()) : lamps.remove(p.getUUID())) lamps(); }
+	public boolean lit(LivingEntity e) { return lamps.contains(e.getUUID()); }
+	private void lamps() { var on = server.getPlayerList().getPlayers().stream().filter(p -> lamps.contains(p.getUUID()) && p.isAlive() && !p.isSpectator()).map(p -> p.getId()).limit(64).toList(); for (ServerPlayer p : server.getPlayerList().getPlayers()) send(p, new Net.Lamps(on)); }
+	public void act(ServerPlayer p, boolean on) { if (on && scene() != null && p.isAlive() && !p.isSpectator()) scene().use(p); if (on) acting.add(p.getUUID()); else acting.remove(p.getUUID()); }
 	boolean acting(ServerPlayer p) { return acting.contains(p.getUUID()) && p.getDeltaMovement().horizontalDistance() < .09; }
 	/** Ha disparado; sirve para grabar la repetición. */
 	public void fired(ServerPlayer p, Net.Trace t, String cls) {}
@@ -415,6 +431,8 @@ public abstract class Game {
 		int now = server.getTickCount();
 		sendMaps(now); sendPins(now);
 		tally(now);
+		if (scene() != null) scene().tick();
+		if (now % 40 == 0) { lamps(); for (ServerPlayer p : server.getPlayerList().getPlayers()) send(p, new Net.Sky(Scene.sky())); }
 		if (now % 4 == 0 && next == null && fits()) com.armas.Bots.fit(server, com.armas.Match.want(mode, people().size()), this::spare);
 		for (ServerPlayer p : server.getPlayerList().getPlayers()) {
 			p.getFoodData().setFoodLevel(18); // permite correr sin hambre

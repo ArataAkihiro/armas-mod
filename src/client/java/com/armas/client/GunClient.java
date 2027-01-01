@@ -26,6 +26,7 @@ public final class GunClient {
 
 	static final KeyMapping GUIDE = KeyMappingHelper.registerKeyMapping(new KeyMapping("key.armas.guide", InputConstants.KEY_H, CATEGORY));
 
+	static final KeyMapping LAMP = KeyMappingHelper.registerKeyMapping(new KeyMapping("key.armas.lamp", InputConstants.KEY_L, CATEGORY));
 	static final KeyMapping PRONE = KeyMappingHelper.registerKeyMapping(new KeyMapping("key.armas.prone", InputConstants.KEY_Z, CATEGORY));
 
 	static final KeyMapping LEAN_LEFT = KeyMappingHelper.registerKeyMapping(new KeyMapping("key.armas.lean_left", InputConstants.KEY_Q, CATEGORY));
@@ -91,7 +92,7 @@ public final class GunClient {
 	static List<Net.Pin> pins = List.of(); static Net.Status status = new Net.Status(0, 0, -1, 0, ""); private static Net.Final last2;
 	public static List<Net.Pin> pins() { return pins; }
 	public static Net.Status status() { return status; }
-	static Net.Boss boss = new Net.Boss("", 0);
+	public static Net.Boss boss = new Net.Boss("", 0);
 	public static Net.Boss boss() { return boss; }
 	/** La repetición en curso, o null. */
 	public static Net.Final last() { return last2; }

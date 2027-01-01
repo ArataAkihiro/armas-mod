@@ -67,6 +67,7 @@ public final class GunHud implements net.fabricmc.fabric.api.client.rendering.v1
 			Ui.text(g, "ESPECTADOR", cx, h - 28, 1, Ui.GRAY, 1);
 		}
 		if (!scoped && mc.gui.screen() == null && !GunClient.summaryShown() && GunClient.last() == null) KeyGuide.draw(g, mc, p, w, h);
+		Sky.draw(g, w, h);
 		if (GunClient.last() == null) { pins(g, mc, p, w, h, k); if (!scoped) compass(g, mc, p, cx); status(g, cx); boss(g, cx); minimap(g, p); board(g, p); }
 		if (GunClient.last() == null) feed(g, p, w, cx, cy, now);
 		if (GunClient.summaryShown() && mc.gui.screen() == null) summary(g, p, cx, cy);
@@ -137,6 +138,7 @@ public final class GunHud implements net.fabricmc.fabric.api.client.rendering.v1
 	/** Marcador de los modos por objetivos. */
 	private void status(GuiGraphicsExtractor g, int cx) {
 		var s = GunClient.status; if (s.text().isEmpty()) return;
+		if (s.mine() < 0) { g.fill(cx - 62, 24, cx + 62, 48, 0xC0161A21); Ui.text(g, String.format("%d:%02d", s.seconds() / 60, s.seconds() % 60), cx, 31, 1.3f, s.seconds() < 15 && !s.text().matches("[124]/5.*") ? Ui.RED : Ui.WHITE, 1); Ui.text(g, s.text(), cx, 52, .8f, 0xFFD5DAE0, 1); return; } // sin equipos: solo el reloj
 		int y = 24; g.fill(cx - 62, y, cx + 62, y + 24, 0xC0161A21);
 		g.fill(cx - 62, y, cx - 26, y + 24, s.mine() == 0 ? 0xE0B2363B : 0x90702428); g.fill(cx + 26, y, cx + 62, y + 24, s.mine() == 1 ? 0xE02F6DB0 : 0x90204A78);
 		Ui.text(g, "" + s.red(), cx - 44, y + 5, 1.8f, Ui.WHITE, 1); Ui.text(g, "" + s.blue(), cx + 44, y + 5, 1.8f, Ui.WHITE, 1);

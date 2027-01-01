@@ -205,7 +205,7 @@ VEH = {
 for a,(n,e) in VEH.items():
     model(f'veh_{a}', e, icon); out(A+f'items/{a}.json', {'model':M(f'veh_{a}')}); lang[f'item.armas.{a}'] = n; lang[f'entity.armas.{a}'] = n
 lang.update({'key.armas.lean_left':'Inclinarse a la izquierda','key.armas.lean_right':'Inclinarse a la derecha'})
-lang.update({'key.armas.guide':'Mostrar u ocultar la ayuda','key.armas.prone':'Tumbarse','key.armas.throw':'Lanzar granada','key.armas.melee':'Golpe cuerpo a cuerpo','key.armas.fire_mode':'Modo de disparo'})
+lang.update({'key.armas.guide':'Mostrar u ocultar la ayuda','key.armas.lamp':'Linterna y visión nocturna','key.armas.prone':'Tumbarse','key.armas.throw':'Lanzar granada','key.armas.melee':'Golpe cuerpo a cuerpo','key.armas.fire_mode':'Modo de disparo'})
 lang.update({'itemGroup.armas.main':'Armas','key.category.armas.main':'Armas','key.armas.reload':'Recargar','key.armas.equip':'Equipar arma','key.armas.modes':'Elegir modo (anfitrión)','key.armas.map':'Mapa','key.swapOffhand':'Coger del suelo',
  'death.attack.armas.bullet':'%1$s cayó en el tiroteo','death.attack.armas.bullet.player':'%2$s abatió a %1$s','death.attack.armas.bullet.item':'%2$s abatió a %1$s con %3$s'})
 for l in ('es_es','es_mx','es_ar','en_us'): out(A+f'lang/{l}.json', lang)

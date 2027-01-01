@@ -30,7 +30,8 @@ public class Ffa extends Game {
 	static final int TARGET = 20;
 	static final String[] RACE = {"p92", "uzi", "s1897", "ump45", "akm", "p90", "m416", "s12k", "mini14", "beryl", "m249", "slr", "kar98k", "deagle", "r1895"};
 
-	Field arena;
+	Field arena; Scene scene;
+	@Override public Scene scene() { return scene; }
 	/** Mapa elegido por el anfitrión; vacío, uno distinto al azar en cada partida. */
 	public static String wanted = "";
 	static String lastMap = "";
@@ -52,19 +53,22 @@ public class Ffa extends Game {
 
 	Ffa(MinecraftServer server, String mode) {
 		super(server, "ffa");
-		this.race = mode.equals("race"); this.duel = com.armas.Match.teams(mode); this.solo = mode.equals("duel"); replay = new Replay(level);
+		this.race = mode.equals("race"); this.duel = com.armas.Match.teams(mode) || mode.equals("infect") || mode.equals("heist"); this.solo = mode.equals("duel"); replay = new Replay(level);
 		level.getWorldBorder().setSize(5.9e7); // el prop hunt lo encoge
 		pickMap();
 	}
 
+	String mapId(List<String> others) { return Field.IDS.contains(wanted) ? wanted : others.get(rnd.nextInt(others.size())); }
 	void pickMap() {
 		var ids = new ArrayList<>(Field.IDS); ids.remove(lastMap);
-		String id = Field.IDS.contains(wanted) ? wanted : ids.get(rnd.nextInt(ids.size()));
+		String id = mapId(ids);
 		lastMap = id;
 		ground.values().forEach(l -> l.forEach(e -> e.discard())); ground.clear();
+		if (scene != null) scene.close();
 		if (arena != null) arena.hold(false);
 		arena = map("campo-" + id, () -> Field.build(id, level, rnd));
 		arena.hold(true);
+		scene = new Scene(level, arena, rnd, true); Scene.sky(this, Scene.pick(rnd));
 		redraw(); drawMap(); // con el terreno recién hecho aún en memoria
 		// Quien reaparece ya lo hace en este mapa: así no carga antes el otro
 		server.setRespawnData(net.minecraft.world.level.storage.LevelData.RespawnData.of(level.dimension(), net.minecraft.core.BlockPos.containing(arena.spawns.getFirst()), 0, 0));
@@ -77,7 +81,7 @@ public class Ffa extends Game {
 		scatter(); mapReady();
 	}
 
-	@Override void stop() { replay.stop(server.getPlayerList().getPlayers()); arena.hold(false); for (ServerPlayer p : server.getPlayerList().getPlayers()) send(p, new Net.Status(0, 0, -1, 0, "")); }
+	@Override void stop() { replay.stop(server.getPlayerList().getPlayers()); scene.close(); Scene.sky(this, Scene.DAY); arena.hold(false); for (ServerPlayer p : server.getPlayerList().getPlayers()) send(p, new Net.Status(0, 0, -1, 0, "")); }
 
 	// ---- equipos ----
 	static final int TEAM_TARGET = 40;
@@ -100,6 +104,13 @@ public class Ffa extends Game {
 	@Override public void fired(ServerPlayer p, Net.Trace t, String cls) { replay.shot(p, t, cls); }
 	/** Merodea hacia donde hay rivales, sin saber exactamente dónde están. */
 	@Override public Vec3 goal(ServerPlayer b, Bots.Mind m) {
+		var style = Bots.style(b);
+		// Los tiradores buscan altura; los de apoyo no se separan de los suyos, y antes de una persona que de otro bot
+		if (style == Bots.Style.TIRADOR && !arena.musts.isEmpty() && rnd.nextInt(5) < 3) return Vec3.atBottomCenterOf(arena.musts.get(rnd.nextInt(arena.musts.size())));
+		if (style == Bots.Style.APOYO) {
+			var mate = mates(b).stream().filter(o -> o != b && o.isAlive() && !o.isSpectator()).min(Comparator.comparingDouble(o -> o.distanceTo(b) + (Bots.is(o) ? 40 : 0))).orElse(null);
+			if (mate != null) { var near = com.armas.Nav.of(level).around(mate.position(), 5); if (!near.isEmpty()) return Vec3.atBottomCenterOf(near.get(rnd.nextInt(near.size()))); }
+		}
 		var foes = foes(b); Vec3 c = foes.isEmpty() ? null : foes.get(rnd.nextInt(foes.size())).position();
 		for (int i = 0; i < 40; i++) { Vec3 v = arena.spawns.get(rnd.nextInt(arena.spawns.size())); if (c == null || v.distanceTo(c) < 24) return v; }
 		return arena.spawns.get(rnd.nextInt(arena.spawns.size()));
@@ -172,6 +183,11 @@ public class Ffa extends Game {
 		spots.forEach(this::place);
 	}
 
+	/** Bajas con las que se gana. */
+	int target() { return race ? RACE.length : com.armas.Match.scale(TARGET); }
+	/** Si hay armas por el suelo. */
+	boolean guns() { return !race; }
+
 	void place(Vec3 at) {
 		List<ItemStack> what = new ArrayList<>();
 		int n = rnd.nextInt(23);
@@ -179,7 +195,7 @@ public class Ffa extends Game {
 		else if (n < 10) { String[] a = {"reddot", "holo", "x2", "x4", "x8", "silencer", "compensator", "flashhider", "vertical", "angled", "extmag", "quickmag", "tacstock"}; what.add(new ItemStack(Armas.ITEMS.get(a[rnd.nextInt(a.length)]))); }
 		else if (n < 13) what.add(new ItemStack(Armas.ITEMS.get("venda"), 2));
 		else if (n < 15) what.add(new ItemStack(Armas.ITEMS.get("botiquin")));
-		else if (race) what.add(new ItemStack(Armas.ITEMS.get("venda"), 3)); // en la carrera el arma se gana con bajas
+		else if (!guns()) what.add(new ItemStack(Armas.ITEMS.get("venda"), 3)); // en la carrera el arma se gana con bajas
 		else {
 			GunItem g = Armas.GUNS.get(rnd.nextInt(Armas.GUNS.size()));
 			what.add(gun(g.stats.id(), 4));
@@ -255,7 +271,7 @@ public class Ffa extends Game {
 			extra(p);
 			give(p, 0, RACE[Math.min(kills.getOrDefault(p.getUUID(), 0), RACE.length - 1)]);
 		} else {
-			List<GunItem> main = Armas.GUNS.stream().filter(g -> !g.stats.cls().equals("pistol")).toList();
+			List<GunItem> main = Armas.GUNS.stream().filter(g -> !g.stats.cls().equals("pistol") && (!Bots.is(p) || Bots.style(p).likes(g.stats.cls()))).toList();
 			List<GunItem> side = Armas.GUNS.stream().filter(g -> g.stats.cls().equals("pistol")).toList();
 			Net.Loadout c = loadout(p);
 			extra(p, "granada", new String[] {"humo", "aturdidora", "molotov"}[rnd.nextInt(3)]);
@@ -291,7 +307,7 @@ public class Ffa extends Game {
 		int k = kills.merge(killer.getUUID(), 1, Integer::sum);
 		killer.heal(6);
 		if (solo) score[side(killer)]++;
-		if (duel ? solo && score[side(killer)] >= com.armas.Match.scale(TEAM_TARGET) : k >= (race ? RACE.length : com.armas.Match.scale(TARGET))) finish(duel ? "el equipo " + (side(killer) == 0 ? "rojo" : "azul") : killer.getScoreboardName());
+		if (duel ? solo && score[side(killer)] >= com.armas.Match.scale(TEAM_TARGET) : k >= target()) finish(duel ? "el equipo " + (side(killer) == 0 ? "rojo" : "azul") : killer.getScoreboardName());
 		else if (race) equip(killer);
 		board();
 	}

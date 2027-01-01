@@ -181,7 +181,12 @@ public final class Royale extends Game {
 		}
 		if (!armed(b) && now - m.jobAt > 220) com.armas.Inv.give(b, gun(new String[] {"ump45", "akm", "m416", "s1897", "mini14"}[rnd.nextInt(5)], 1)); // que nadie se quede sin jugar por no encontrar caja
 	}
+	/** Un punto lejano camino del centro, para las pruebas. */
+	public Vec3 afar(ServerPlayer b) { var w = level.getWorldBorder(); return hop(b, new Vec3(w.getCenterX(), 0, w.getCenterZ()), 42); }
+	@Override public List<Vehicle> cars() { return rides; }
+	@Override public boolean travels(ServerPlayer b) { return armed(b) && (outside(b) || b.isPassenger() || rnd.nextInt(3) == 0); }
 	@Override public Vec3 goal(ServerPlayer b, com.armas.Bots.Mind m) {
+		if (b.isPassenger() && state == State.PLAY) { var q = level.getWorldBorder(); return hop(b, new Vec3(q.getCenterX(), 0, q.getCenterZ()), 60); }
 		if (state != State.PLAY) return null;
 		var w = level.getWorldBorder();
 		if (outside(b)) return hop(b, new Vec3(w.getCenterX(), 0, w.getCenterZ()), 42);
@@ -247,7 +252,9 @@ public final class Royale extends Game {
 	private void tell(String s) { all().forEach(p -> p.sendSystemMessage(Component.literal(s))); }
 
 	/** Elegido desde el menú: cuenta atrás directa y, al terminar, vuelta al lobby. */
-	void begin() { fromLobby = true; state = State.COUNTDOWN; timer = 200; }
+	void begin() { fromLobby = true; state = State.COUNTDOWN; timer = 200; weather(); }
+	/** Sin niebla cerrada: desde el avión no se vería la isla. */
+	private void weather() { int s = Scene.pick(rnd); Scene.sky(this, s == Scene.FOG ? Scene.RAIN : s); }
 	@Override public boolean canFight(ServerPlayer p) { return !aboard.contains(p.getUUID()) && !ko.containsKey(p.getUUID()); }
 	@Override void stop() { land(); hold(level, -Island.R, -Island.R, Island.R, Island.R, false); for (BlockPos d : drops) level.setBlock(d, Blocks.AIR.defaultBlockState(), 3); }
 

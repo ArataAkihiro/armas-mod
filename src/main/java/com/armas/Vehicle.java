@@ -44,6 +44,9 @@ public final class Vehicle extends Entity {
 	public static volatile float gas, wheel;
 	public static volatile boolean brake;
 
+	/** Mandos cuando conduce un bot. */
+	public float botGas, botWheel; public boolean botBrake;
+
 	public final Kind kind;
 	private double speed;
 	private Vec3 last;
@@ -117,7 +120,7 @@ public final class Vehicle extends Entity {
 	@Override public void tick() {
 		if (last == null) { last = position(); if (!level().isClientSide()) entityData.set(HP, kind.hp); }
 		super.tick();
-		if (!plane() && isLocalInstanceAuthoritative()) drive();
+		if (!plane() && (isLocalInstanceAuthoritative() || robot())) drive();
 		moved = position().subtract(last).horizontalDistance(); last = position();
 		float turned = net.minecraft.util.Mth.wrapDegrees(getYRot() - lastYaw); lastYaw = getYRot();
 		oTilt = tilt; tilt += (Math.clamp(turned * 5, -24, 24) * (float) Math.min(1, moved * 2) - tilt) * .3f;
@@ -132,9 +135,11 @@ public final class Vehicle extends Entity {
 		return -999;
 	}
 
+	private boolean robot() { return !level().isClientSide() && Bots.is(getControllingPassenger()); }
 	private void drive() {
-		boolean mine = level().isClientSide(); // en el servidor solo rueda sin conductor hasta pararse
-		float g = mine ? gas : 0, w = mine ? wheel : 0;
+		boolean bot = robot(), mine = level().isClientSide() || bot; // en el servidor, sin conductor solo rueda hasta pararse
+		boolean brake = bot ? botBrake : Vehicle.brake;
+		float g = !mine ? 0 : bot ? botGas : gas, w = !mine ? 0 : bot ? botWheel : wheel;
 		double water = surface(); boolean wet = water > -900 && water > getY() + .1, grip = boat() ? wet : onGround();
 		if (grip) speed += g * kind.accel * (g < 0 && speed > 0 ? 2.2 : 1);
 		speed *= mine && brake ? .88 : g == 0 ? .965 : .99;
@@ -156,6 +161,7 @@ public final class Vehicle extends Entity {
 	// ---- daño ----
 	/** Lo que quita una bala o una explosión, en la misma escala que a un jugador. */
 	public void damage(float amount, ServerPlayer by) {
+		if (com.armas.game.Game.active()) amount *= com.armas.game.Game.current().wreck(this);
 		if (plane() || isRemoved() || level().isClientSide()) return;
 		if (by != null) lastHit = by;
 		entityData.set(HP, entityData.get(HP) - amount);

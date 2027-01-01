@@ -1,1 +1,1 @@
-{"required":true,"package":"com.armas.client.mixin","compatibilityLevel":"JAVA_25","client":["HandMixin","CameraMixin","MouseMixin","GuiMixin","PoseMixin","ToastMixin","ChatMixin","BobMixin","SwayMixin","LeanMixin","FovMixin"],"injectors":{"defaultRequire":1}}
+{"required":true,"package":"com.armas.client.mixin","compatibilityLevel":"JAVA_25","client":["HandMixin","CameraMixin","MouseMixin","GuiMixin","PoseMixin","ToastMixin","ChatMixin","BobMixin","SwayMixin","LeanMixin","FovMixin","FogMixin"],"injectors":{"defaultRequire":1}}

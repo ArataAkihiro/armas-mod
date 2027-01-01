@@ -224,7 +224,29 @@ public final class Net {
 		@Override public Type<Impact> type() { return TYPE; }
 	}
 
+	/** El tiempo que hace: ver Scene. */
+	public record Sky(int kind) implements CustomPacketPayload {
+		public static final Type<Sky> TYPE = new Type<>(Armas.id("sky"));
+		public static final StreamCodec<ByteBuf, Sky> CODEC = StreamCodec.composite(ByteBufCodecs.VAR_INT, Sky::kind, Sky::new);
+		@Override public Type<Sky> type() { return TYPE; }
+	}
+	/** Encender o apagar la linterna. */
+	public record Lamp(boolean on) implements CustomPacketPayload {
+		public static final Type<Lamp> TYPE = new Type<>(Armas.id("lamp"));
+		public static final StreamCodec<ByteBuf, Lamp> CODEC = StreamCodec.composite(ByteBufCodecs.BOOL, Lamp::on, Lamp::new);
+		@Override public Type<Lamp> type() { return TYPE; }
+	}
+	/** Quién la lleva encendida. */
+	public record Lamps(List<Integer> ids) implements CustomPacketPayload {
+		public static final Type<Lamps> TYPE = new Type<>(Armas.id("lamps"));
+		public static final StreamCodec<ByteBuf, Lamps> CODEC = StreamCodec.composite(ByteBufCodecs.VAR_INT.apply(ByteBufCodecs.list(64)), Lamps::ids, Lamps::new);
+		@Override public Type<Lamps> type() { return TYPE; }
+	}
+
 	static void register() {
+		PayloadTypeRegistry.clientboundPlay().register(Sky.TYPE, Sky.CODEC);
+		PayloadTypeRegistry.serverboundPlay().register(Lamp.TYPE, Lamp.CODEC);
+		PayloadTypeRegistry.clientboundPlay().register(Lamps.TYPE, Lamps.CODEC);
 		PayloadTypeRegistry.clientboundPlay().register(Pins.TYPE, Pins.CODEC);
 		PayloadTypeRegistry.clientboundPlay().register(Status.TYPE, Status.CODEC);
 		PayloadTypeRegistry.clientboundPlay().register(Final.TYPE, Final.CODEC);
